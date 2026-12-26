@@ -366,7 +366,7 @@ describe('useHouseholdWebSocket hook (Iteration 6)', () => {
     expect(
       queryClient.getQueryData<ChoreAssignment[]>(['chores', 'assignments', '2026-08-24'])?.[0].status
     ).toBe('completed');
-    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: ['chores', 'up-for-grabs'],
     });
   });

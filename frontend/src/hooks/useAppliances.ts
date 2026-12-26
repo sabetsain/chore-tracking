@@ -1,3 +1,4 @@
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import {
@@ -7,10 +8,11 @@ import {
   ApplianceStateLog,
   ApplianceUpdate,
 } from '../types';
-import { soundEngine } from '../utils/soundEngine';
+import { audioService } from '../utils/audioService';
 
 export interface ApplianceDomain {
   appliances: Appliance[];
+  pendingIds: ReadonlySet<string>;
   isLoading: boolean;
   error: unknown;
   updateState: (id: string, toState: ApplianceState, timerDurationMinutes?: number) => Promise<void>;
@@ -21,8 +23,34 @@ export interface ApplianceDomain {
   pendingAttentionCount: number;
 }
 
+export function useApplianceHistory(applianceId: string | null, enabled = true) {
+  return useQuery<ApplianceStateLog[]>({
+    queryKey: ['appliances', applianceId, 'history'],
+    queryFn: () => api.getApplianceHistory(applianceId!),
+    enabled: Boolean(applianceId) && enabled,
+  });
+}
+
 export function useAppliances(): ApplianceDomain {
   const queryClient = useQueryClient();
+  const [pendingIds, setPendingIds] = useState<Set<string>>(() => new Set());
+
+  const trackPending = useCallback(async <T,>(id: string, fn: () => Promise<T>): Promise<T> => {
+    setPendingIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    try {
+      return await fn();
+    } finally {
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, []);
 
   const { data: appliances = [], isLoading, error } = useQuery({
     queryKey: ['appliances'],
@@ -38,9 +66,9 @@ export function useAppliances(): ApplianceDomain {
       id: string;
       toState: ApplianceState;
       timerDurationMinutes?: number;
-    }) => api.updateApplianceState(id, toState, timerDurationMinutes),
+    }) => api.updateApplianceState(id, toState, { timerDurationMinutes }),
     onSuccess: () => {
-      soundEngine.playStampSound();
+      audioService.playStamp();
       queryClient.invalidateQueries({ queryKey: ['appliances'] });
     },
   });
@@ -63,30 +91,39 @@ export function useAppliances(): ApplianceDomain {
   const resetApplianceMutation = useMutation({
     mutationFn: (id: string) => api.resetAppliance(id),
     onSuccess: () => {
+      audioService.playEraser();
       queryClient.invalidateQueries({ queryKey: ['appliances'] });
     },
   });
 
-  const pendingAttentionCount = appliances.filter(
-    (a) => a.current_state === 'clean_needs_emptying' || a.current_state === 'needs_attention'
-  ).length;
+  const pendingAttentionCount = useMemo(
+    () =>
+      appliances.filter(
+        (a) => a.current_state === 'clean_needs_emptying' || a.current_state === 'needs_attention'
+      ).length,
+    [appliances]
+  );
 
   return {
     appliances,
+    pendingIds,
     isLoading,
     error,
-    updateState: async (id: string, toState: ApplianceState, timerDurationMinutes?: number) => {
-      await updateStateMutation.mutateAsync({ id, toState, timerDurationMinutes });
-    },
+    updateState: (id: string, toState: ApplianceState, timerDurationMinutes?: number) =>
+      trackPending(id, async () => {
+        await updateStateMutation.mutateAsync({ id, toState, timerDurationMinutes });
+      }),
     createAppliance: async (data: ApplianceCreate) => {
       await createApplianceMutation.mutateAsync(data);
     },
-    updateAppliance: async (id: string, data: ApplianceUpdate) => {
-      await updateApplianceMutation.mutateAsync({ id, data });
-    },
-    resetAppliance: async (id: string) => {
-      await resetApplianceMutation.mutateAsync(id);
-    },
+    updateAppliance: (id: string, data: ApplianceUpdate) =>
+      trackPending(id, async () => {
+        await updateApplianceMutation.mutateAsync({ id, data });
+      }),
+    resetAppliance: (id: string) =>
+      trackPending(id, async () => {
+        await resetApplianceMutation.mutateAsync(id);
+      }),
     fetchHistory: (id: string) => api.getApplianceHistory(id),
     pendingAttentionCount,
   };

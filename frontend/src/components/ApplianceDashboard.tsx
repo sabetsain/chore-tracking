@@ -56,7 +56,7 @@ function ApplianceDashboardView({
     (activeDomain
       ? activeDomain.updateState
       : async (id: string, toState: ApplianceState, timerDurationMinutes?: number) => {
-          await api.updateApplianceState(id, toState, timerDurationMinutes);
+          await api.updateApplianceState(id, toState, { timerDurationMinutes });
         });
   const handleFetchHistory = onFetchHistory || (activeDomain ? activeDomain.fetchHistory : (id: string) => api.getApplianceHistory(id));
   const handleCreate = onCreateAppliance || (activeDomain ? activeDomain.createAppliance : (data: ApplianceCreate) => api.createAppliance(data));

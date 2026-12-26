@@ -141,25 +141,19 @@ export const api = {
   updateApplianceState: (
     applianceId: string,
     toState: ApplianceState,
-    timerDurationMinutesOrForce?: number | boolean | null,
-    force = false
-  ) => {
-    let timer_duration_minutes: number | undefined;
-    let isForce = force;
-    if (typeof timerDurationMinutesOrForce === 'boolean') {
-      isForce = timerDurationMinutesOrForce;
-    } else if (typeof timerDurationMinutesOrForce === 'number') {
-      timer_duration_minutes = timerDurationMinutesOrForce;
-    }
-    return request<Appliance>(`/appliances/${applianceId}/state`, {
+    options?: { timerDurationMinutes?: number | null; force?: boolean }
+  ) =>
+    request<Appliance>(`/appliances/${applianceId}/state`, {
       method: 'POST',
       body: JSON.stringify({
         to_state: toState,
-        force: isForce,
-        ...(timer_duration_minutes !== undefined ? { timer_duration_minutes } : {}),
+        force: options?.force ?? false,
+        ...(options?.timerDurationMinutes !== undefined &&
+        options?.timerDurationMinutes !== null
+          ? { timer_duration_minutes: options.timerDurationMinutes }
+          : {}),
       }),
-    });
-  },
+    }),
 
   getApplianceHistory: (applianceId: string) =>
     request<ApplianceStateLog[]>(`/appliances/${applianceId}/history`),
@@ -262,7 +256,7 @@ export const api = {
     auth_key?: string;
     keys?: { p256dh: string; auth: string };
   }) =>
-    request<any>('/push/subscribe', {
+    request<{ id?: string; endpoint: string }>('/push/subscribe', {
       method: 'POST',
       body: JSON.stringify(data),
     }),

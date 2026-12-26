@@ -142,9 +142,6 @@ export function useHouseholdWebSocket({
       if (!foundAnyCache || missedAnyItem) {
         queryClient.invalidateQueries({ queryKey: ['chores', 'assignments'] });
       }
-
-      // Keep invalidating the separate up-for-grabs query until Iteration 7 drops it
-      queryClient.invalidateQueries({ queryKey: ['chores', 'up-for-grabs'] });
     };
 
     const connect = async () => {

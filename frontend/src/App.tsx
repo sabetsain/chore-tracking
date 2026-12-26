@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { AudioProvider } from './context/AudioContext';
+import { ToastProvider } from './components/ui';
 import { Header, NavTab } from './components/Header';
 import { Onboarding } from './components/Onboarding';
 import { ApplianceDashboard } from './components/ApplianceDashboard';
@@ -17,7 +20,7 @@ import { useAppliances } from './hooks/useAppliances';
 import { useChores } from './hooks/useChores';
 import { useMembers } from './hooks/useMembers';
 import { Chore, ChoreAssignment } from './types';
-import { soundEngine } from './utils/soundEngine';
+import { audioService } from './utils/audioService';
 import { api } from './api/client';
 import { Loader2 } from 'lucide-react';
 
@@ -55,7 +58,7 @@ function MainApp() {
           a.member_id !== swapSource.member_id
       )
     : [];
-  const handleTab = (t: NavTab) => { if (t !== activeTab) { soundEngine.playPageFlipSound(); setActiveTab(t); } };
+  const handleTab = (t: NavTab) => { if (t !== activeTab) { audioService.playPageFlip(); setActiveTab(t); } };
 
   return (
     <div className="min-h-screen bg-canvas-bg text-ink-navy dark:text-slate-100 flex flex-col items-center py-4 sm:py-8 px-4 sm:px-6 transition-colors duration-200">
@@ -103,7 +106,19 @@ function RootView() {
 }
 
 export function App() {
-  return <QueryClientProvider client={queryClient}><AuthProvider><RootView /></AuthProvider></QueryClientProvider>;
+  return (
+    <ThemeProvider>
+      <AudioProvider>
+        <ToastProvider>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <RootView />
+            </AuthProvider>
+          </QueryClientProvider>
+        </ToastProvider>
+      </AudioProvider>
+    </ThemeProvider>
+  );
 }
 
 export default App;
