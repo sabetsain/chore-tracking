@@ -7,7 +7,7 @@ from app.models import Member
 from app.schemas import MemberMeOut, MemberOut, MemberStatusUpdate
 from app.security import get_current_member, require_admin
 from app.services import household_service
-from app.services.household_service import HouseholdNotFoundError, MemberNotFoundError
+from app.services.household_service import HouseholdNotFoundError, MemberNotFoundError, MemberValidationError
 
 
 class MemberRoute(APIRoute):
@@ -18,6 +18,8 @@ class MemberRoute(APIRoute):
                 return await handler(request)
             except (HouseholdNotFoundError, MemberNotFoundError) as e:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+            except MemberValidationError as e:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
         return custom_handler
 
 
@@ -33,5 +35,10 @@ async def update_my_status(data: MemberStatusUpdate, current_member: Member = De
 
 @router.delete("/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_member(member_id: uuid.UUID, current_member: Member = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    await household_service.delete_member(db=db, household_id=current_member.household_id, member_id=member_id)
+    await household_service.delete_member(
+        db=db,
+        household_id=current_member.household_id,
+        member_id=member_id,
+        actor_member_id=current_member.id,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

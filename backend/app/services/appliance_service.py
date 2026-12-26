@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Appliance, ApplianceStateLog
-from app.schemas import ApplianceCreate, ApplianceOut, ApplianceUpdate
+from app.schemas import ApplianceCreate, ApplianceOut, ApplianceUpdate, MAX_TIMER_MINUTES
 from app.services.push_service import notify_household_appliance_clean
 from app.websocket import ws_manager
 
@@ -48,7 +48,7 @@ async def create_appliance(
     appliance = Appliance(
         household_id=household_id,
         name=data.name,
-        type=data.icon or data.type or "custom",
+        type=data.type or data.icon or "custom",
         state_step_1=data.state_step_1 or "empty",
         state_step_2=data.state_step_2 or "running",
         state_step_3=data.state_step_3,
@@ -98,14 +98,19 @@ async def transition_appliance_state(
     appliance = await get_appliance(db, household_id, appliance_id)
     ordered_steps = appliance.get_ordered_steps()
 
-    # Normalize aliases: clean_needs_emptying <-> needs_attention
-    target_to_state = to_state
-    if target_to_state == "clean_needs_emptying" and "needs_attention" in ordered_steps:
-        target_to_state = "needs_attention"
+    # Normalize aliases: clean_needs_emptying -> needs_attention (even when force=True)
+    target_to_state = "needs_attention" if to_state == "clean_needs_emptying" else to_state
 
-    normalized_current = appliance.current_state
-    if normalized_current == "clean_needs_emptying" and "needs_attention" in ordered_steps:
-        normalized_current = "needs_attention"
+    normalized_current = (
+        "needs_attention"
+        if appliance.current_state == "clean_needs_emptying"
+        else appliance.current_state
+    )
+
+    if target_to_state not in ordered_steps:
+        raise ApplianceTransitionError(
+            f"Invalid state transition: '{to_state}' is not in appliance cycle {ordered_steps}."
+        )
 
     if target_to_state == normalized_current:
         raise ApplianceTransitionError(f"Appliance is already in state '{to_state}'")
@@ -122,17 +127,23 @@ async def transition_appliance_state(
 
     # Timer validation when entering 'running'
     if target_to_state == "running" and appliance.timer_enabled:
-        if not timer_minutes or timer_minutes <= 0:
+        if timer_minutes is None or timer_minutes <= 0:
             raise ApplianceValidationError(
                 "Timer duration in minutes is required when starting an appliance with timers enabled."
+            )
+        if timer_minutes > MAX_TIMER_MINUTES:
+            raise ApplianceValidationError(
+                f"Timer duration must be between 1 and {MAX_TIMER_MINUTES} minutes."
             )
         appliance.timer_duration_minutes = timer_minutes
         appliance.timer_started_at = now
         appliance.timer_ends_at = now + timedelta(minutes=timer_minutes)
+        appliance.timer_notified_at = None
     else:
         appliance.timer_duration_minutes = None
         appliance.timer_started_at = None
         appliance.timer_ends_at = None
+        appliance.timer_notified_at = None
 
     from_state = appliance.current_state
     appliance.current_state = target_to_state
@@ -185,6 +196,7 @@ async def reset_appliance(
     appliance.timer_started_at = None
     appliance.timer_ends_at = None
     appliance.timer_duration_minutes = None
+    appliance.timer_notified_at = None
 
     state_log = ApplianceStateLog(
         appliance_id=appliance.id,
@@ -214,32 +226,50 @@ async def update_appliance(
     data: ApplianceUpdate,
 ) -> Appliance:
     appliance = await get_appliance(db, household_id, appliance_id)
+    fields_set = data.model_fields_set
 
     now = datetime.now(timezone.utc)
     if data.name is not None:
         appliance.name = data.name
-    if data.icon is not None or data.type is not None:
-        appliance.type = data.icon or data.type
+    if data.type is not None or data.icon is not None:
+        appliance.type = data.type if data.type is not None else data.icon
     if data.timer_enabled is not None:
         appliance.timer_enabled = data.timer_enabled
-    if data.default_timer_minutes is not None:
+    if "default_timer_minutes" in fields_set:
         appliance.default_timer_minutes = data.default_timer_minutes
 
-    new_step_1 = data.state_step_1 if data.state_step_1 is not None else appliance.state_step_1
-    new_step_2 = data.state_step_2 if data.state_step_2 is not None else appliance.state_step_2
-    new_step_3 = data.state_step_3 if data.state_step_3 is not None else (appliance.state_step_3 if data.cycle_steps is None else None)
-    new_step_4 = data.state_step_4 if data.state_step_4 is not None else (appliance.state_step_4 if data.cycle_steps is None else None)
-    new_step_5 = data.state_step_5 if data.state_step_5 is not None else (appliance.state_step_5 if data.cycle_steps is None else None)
+    if data.cycle_steps is not None:
+        new_step_1 = data.state_step_1
+        new_step_2 = data.state_step_2
+        new_step_3 = data.state_step_3
+        new_step_4 = data.state_step_4
+        new_step_5 = data.state_step_5
+    else:
+        new_step_1 = (
+            data.state_step_1
+            if "state_step_1" in fields_set and data.state_step_1 is not None
+            else appliance.state_step_1
+        )
+        new_step_2 = (
+            data.state_step_2
+            if "state_step_2" in fields_set and data.state_step_2 is not None
+            else appliance.state_step_2
+        )
+        new_step_3 = data.state_step_3 if "state_step_3" in fields_set else appliance.state_step_3
+        new_step_4 = data.state_step_4 if "state_step_4" in fields_set else appliance.state_step_4
+        new_step_5 = data.state_step_5 if "state_step_5" in fields_set else appliance.state_step_5
 
-    if (
-        data.cycle_steps is not None
-        or data.state_step_1 is not None
-        or data.state_step_2 is not None
-        or data.state_step_3 is not None
-        or data.state_step_4 is not None
-        or data.state_step_5 is not None
-    ):
+    step_fields_changed = data.cycle_steps is not None or any(
+        f in fields_set
+        for f in ("state_step_1", "state_step_2", "state_step_3", "state_step_4", "state_step_5")
+    )
+
+    if step_fields_changed:
         new_ordered = [s for s in [new_step_1, new_step_2, new_step_3, new_step_4, new_step_5] if s]
+        if len(new_ordered) < 2 or len(new_ordered) > 5:
+            raise ApplianceValidationError("Appliance must have between 2 and 5 configured steps")
+        if len(set(new_ordered)) != len(new_ordered):
+            raise ApplianceValidationError("Appliance cycle steps must not contain duplicate states")
         current_ordered = appliance.get_ordered_steps()
         if new_ordered != current_ordered:
             appliance.state_step_1 = new_step_1
@@ -254,6 +284,7 @@ async def update_appliance(
             appliance.timer_started_at = None
             appliance.timer_ends_at = None
             appliance.timer_duration_minutes = None
+            appliance.timer_notified_at = None
 
             state_log = ApplianceStateLog(
                 appliance_id=appliance.id,

@@ -1,6 +1,8 @@
+import logging
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Union
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +19,8 @@ from app.schemas import (
 )
 from app.websocket import ws_manager
 
+logger = logging.getLogger(__name__)
+
 
 class ChoreNotFoundError(Exception):
     pass
@@ -30,9 +34,17 @@ class ChorePermissionError(Exception):
     pass
 
 
-def get_current_week_start(d: Optional[date] = None) -> date:
+def get_current_week_start(d: Optional[date] = None, tz_name: Optional[str] = None) -> date:
     if d is None:
-        d = date.today()
+        if tz_name:
+            try:
+                tz = ZoneInfo(tz_name)
+            except (ZoneInfoNotFoundError, KeyError, ValueError):
+                logger.warning("Invalid household timezone '%s'; falling back to UTC", tz_name)
+                tz = timezone.utc
+            d = datetime.now(tz).date()
+        else:
+            d = datetime.now(timezone.utc).date()
     # Sunday is week start date: Sunday is weekday 6, Monday is 0
     days_since_sunday = (d.weekday() + 1) % 7
     return d - timedelta(days=days_since_sunday)
@@ -211,10 +223,12 @@ async def create_chore(
     await db.refresh(chore)
 
     # Auto-provision assignment for the active current week
+    household = await db.get(Household, chore.household_id)
+    tz_name = household.timezone if household else None
     await get_or_generate_weekly_assignments(
         db=db,
         household_id=chore.household_id,
-        week_start_date=get_current_week_start(),
+        week_start_date=get_current_week_start(tz_name=tz_name),
     )
 
     await ws_manager.broadcast(
@@ -251,7 +265,7 @@ async def update_chore(
 
     if data.title is not None:
         chore.title = data.title
-    if data.description is not None:
+    if "description" in data.model_fields_set:
         chore.description = data.description
     if data.effort_weight is not None:
         chore.effort_weight = data.effort_weight
@@ -293,7 +307,11 @@ async def get_weekly_assignments(
     household_id: uuid.UUID,
     week_start_date: Optional[date] = None,
 ) -> list[ChoreAssignment]:
-    target_date = get_current_week_start(week_start_date)
+    tz_name: Optional[str] = None
+    if week_start_date is None:
+        household = await db.get(Household, household_id)
+        tz_name = household.timezone if household else None
+    target_date = get_current_week_start(week_start_date, tz_name=tz_name)
     return await get_or_generate_weekly_assignments(
         db=db,
         household_id=household_id,
@@ -634,7 +652,7 @@ async def activate_chore_rotation(
     household_obj = await _resolve_household(db, household)
     household_id = household_obj.id
     household_obj.chore_rotation_active = True
-    week_start_date = get_current_week_start()
+    week_start_date = get_current_week_start(tz_name=household_obj.timezone)
 
     chore_stmt = (
         select(Chore)
@@ -727,7 +745,7 @@ async def deactivate_chore_rotation(
     household_obj = await _resolve_household(db, household)
     household_id = household_obj.id
     household_obj.chore_rotation_active = False
-    week_start_date = get_current_week_start()
+    week_start_date = get_current_week_start(tz_name=household_obj.timezone)
 
     existing_stmt = (
         select(ChoreAssignment)
@@ -781,7 +799,7 @@ async def reshuffle_chore_rotation(
     household_obj = await _resolve_household(db, household)
     household_id = household_obj.id
     is_active = household_obj.chore_rotation_active
-    week_start_date = get_current_week_start()
+    week_start_date = get_current_week_start(tz_name=household_obj.timezone)
 
     chore_stmt = (
         select(Chore)

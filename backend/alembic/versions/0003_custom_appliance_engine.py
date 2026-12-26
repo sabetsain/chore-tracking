@@ -108,6 +108,15 @@ def downgrade() -> None:
     with op.batch_alter_table("appliances", recreate="auto") as batch_op:
         batch_op.drop_constraint("ck_appliance_current_state_in_steps", type_="check")
         batch_op.drop_constraint("ck_appliance_canonical_states", type_="check")
+
+    op.execute(
+        sa.text(
+            "UPDATE appliances SET current_state = 'clean_needs_emptying' "
+            "WHERE current_state IN ('needs_attention', 'clean')"
+        )
+    )
+
+    with op.batch_alter_table("appliances", recreate="auto") as batch_op:
         batch_op.create_check_constraint(
             "ck_appliance_current_state",
             "current_state IN ('empty', 'dirty', 'running', 'clean_needs_emptying')",

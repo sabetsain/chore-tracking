@@ -104,7 +104,7 @@ export function AddApplianceModal({
   useEffect(() => {
     if (appliance) {
       setName(appliance.name);
-      setIcon(appliance.icon || appliance.type || 'pot');
+      setIcon(appliance.type || appliance.icon || 'pot');
       
       const orderedSteps: ApplianceState[] = [
         appliance.state_step_1,
@@ -144,8 +144,8 @@ export function AddApplianceModal({
 
   const handleAddStep = () => {
     if (steps.length >= 5) return;
-    const lastStep = steps[steps.length - 1];
-    const candidate = CANONICAL_STATES.find((s) => s.id !== lastStep)?.id || 'empty';
+    const candidate = CANONICAL_STATES.find((s) => !steps.includes(s.id))?.id;
+    if (!candidate) return;
     setSteps([...steps, candidate]);
   };
 
@@ -182,6 +182,10 @@ export function AddApplianceModal({
     }
     if (steps.length < 2 || steps.length > 5) {
       setError('Appliance lifecycle must configure between 2 and 5 steps.');
+      return;
+    }
+    if (new Set(steps).size !== steps.length) {
+      setError('Cycle steps must be unique — duplicate states are not allowed.');
       return;
     }
 

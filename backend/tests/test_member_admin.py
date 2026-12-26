@@ -229,3 +229,139 @@ async def test_delete_member_cross_household_returns_404(client: AsyncClient):
         headers={"Authorization": f"Bearer {admin1_token}"},
     )
     assert del_res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_delete_member_preserves_assignments_and_chore_logs(
+    client: AsyncClient, db_session: AsyncSession
+):
+    from app.models import Chore, ChoreAssignment, ChoreLog
+    from datetime import date
+
+    create_res = await client.post(
+        "/api/v1/households",
+        json={"name": "History Preserve House", "nickname": "AdminBoss"},
+    )
+    admin_token = create_res.json()["access_token"]
+    hh_id = uuid.UUID(create_res.json()["household"]["id"])
+    invite_code = create_res.json()["household"]["invite_code"]
+
+    join_res = await client.post(
+        "/api/v1/households/join",
+        json={"invite_code": invite_code, "nickname": "DepartingMember"},
+    )
+    departing_id = uuid.UUID(join_res.json()["member"]["id"])
+
+    chore = Chore(
+        household_id=hh_id,
+        title="Take out trash",
+        effort_weight=2,
+        completion_type="continuous_duty",
+    )
+    db_session.add(chore)
+    await db_session.flush()
+
+    assignment = ChoreAssignment(
+        chore_id=chore.id,
+        member_id=departing_id,
+        week_start_date=date(2026, 12, 20),
+        status="pending",
+    )
+    db_session.add(assignment)
+    await db_session.flush()
+
+    log = ChoreLog(
+        assignment_id=assignment.id,
+        actor_member_id=departing_id,
+        note="Emptied kitchen bin",
+    )
+    db_session.add(log)
+    await db_session.commit()
+
+    # Eagerly load departing member's relationships in session to verify passive_deletes=True
+    departing_member = await db_session.get(Member, departing_id)
+    assert len(departing_member.chore_assignments) == 1
+    assert len(departing_member.chore_logs) == 1
+
+    del_res = await client.delete(
+        f"/api/v1/members/{departing_id}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert del_res.status_code == 204
+
+    assignment_id = assignment.id
+    log_id = log.id
+
+    db_session.expire_all()
+
+    assert await db_session.get(Member, departing_id) is None
+
+    preserved_assignment = await db_session.get(ChoreAssignment, assignment_id)
+    assert preserved_assignment is not None
+    assert preserved_assignment.member_id is None
+
+    preserved_log = await db_session.get(ChoreLog, log_id)
+    assert preserved_log is not None
+    assert preserved_log.actor_member_id is None
+    assert preserved_log.log_type == "duty_instance"
+    assert preserved_log.note == "Emptied kitchen bin"
+
+
+@pytest.mark.asyncio
+async def test_delete_member_self_deletion_rejected(client: AsyncClient):
+    create_res = await client.post(
+        "/api/v1/households",
+        json={"name": "Self Delete House", "nickname": "SoloAdmin"},
+    )
+    admin_token = create_res.json()["access_token"]
+    admin_id = create_res.json()["member"]["id"]
+
+    del_res = await client.delete(
+        f"/api/v1/members/{admin_id}",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert del_res.status_code == 400
+    assert "own account" in del_res.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_delete_last_admin_rejected_and_second_admin_allowed(
+    client: AsyncClient, db_session: AsyncSession
+):
+    from app.services import household_service
+    from app.services.household_service import MemberValidationError
+
+    create_res = await client.post(
+        "/api/v1/households",
+        json={"name": "Admin Guard House", "nickname": "AdminOne"},
+    )
+    admin1_token = create_res.json()["access_token"]
+    admin1_id = uuid.UUID(create_res.json()["member"]["id"])
+    hh_id = uuid.UUID(create_res.json()["household"]["id"])
+    invite_code = create_res.json()["household"]["invite_code"]
+
+    # Direct service guard when actor_member_id is omitted
+    with pytest.raises(MemberValidationError, match="last admin"):
+        await household_service.delete_member(
+            db=db_session,
+            household_id=hh_id,
+            member_id=admin1_id,
+        )
+
+    # Add a second admin; deleting AdminTwo should succeed while AdminOne remains
+    join_res = await client.post(
+        "/api/v1/households/join",
+        json={"invite_code": invite_code, "nickname": "AdminTwo"},
+    )
+    admin2_id = uuid.UUID(join_res.json()["member"]["id"])
+    admin2 = await db_session.get(Member, admin2_id)
+    admin2.role = "admin"
+    await db_session.commit()
+
+    del_res = await client.delete(
+        f"/api/v1/members/{admin2_id}",
+        headers={"Authorization": f"Bearer {admin1_token}"},
+    )
+    assert del_res.status_code == 204
+    assert await db_session.get(Member, admin2_id) is None
+

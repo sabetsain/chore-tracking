@@ -1,9 +1,11 @@
 import uuid
 from datetime import date, datetime
 from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 
+MAX_TIMER_MINUTES = 720
 
 
 class HouseholdCreate(BaseModel):
@@ -11,6 +13,15 @@ class HouseholdCreate(BaseModel):
     timezone: str = Field(default="UTC", max_length=50)
     nickname: str = Field(..., min_length=1, max_length=50)
     pin: Optional[str] = Field(default=None, pattern=r"^\d{4}$")
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, v: str) -> str:
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, KeyError, ValueError):
+            raise ValueError(f"Invalid IANA timezone: '{v}'")
+        return v
 
 
 class HouseholdJoin(BaseModel):
@@ -126,7 +137,8 @@ class ChoreLogOut(BaseModel):
 
     id: uuid.UUID
     assignment_id: uuid.UUID
-    actor_member_id: uuid.UUID
+    actor_member_id: Optional[uuid.UUID] = None
+    log_type: str = "duty_instance"
     note: Optional[str] = None
     logged_at: datetime
     actor_member: Optional[MemberOut] = None
@@ -159,16 +171,20 @@ class ApplianceCreate(BaseModel):
     state_step_5: Optional[str] = None
     cycle_steps: Optional[list[str]] = None
     timer_enabled: bool = False
-    default_timer_minutes: Optional[int] = None
+    default_timer_minutes: Optional[int] = Field(default=None, ge=1, le=MAX_TIMER_MINUTES)
 
     @model_validator(mode="after")
     def validate_and_populate_steps(self) -> "ApplianceCreate":
-        if self.icon and (not self.type or self.type == "custom"):
+        if self.icon and ("type" not in self.model_fields_set or self.type is None):
             self.type = self.icon
+        elif self.type is None:
+            self.type = "custom"
 
         if self.cycle_steps is not None:
             if len(self.cycle_steps) < 2 or len(self.cycle_steps) > 5:
                 raise ValueError("cycle_steps must have between 2 and 5 steps")
+            if len(set(self.cycle_steps)) != len(self.cycle_steps):
+                raise ValueError("cycle_steps must not contain duplicate states")
             for step in self.cycle_steps:
                 if step not in CANONICAL_APPLIANCE_STATES:
                     raise ValueError(f"Invalid cycle step '{step}'. Must be one of {CANONICAL_APPLIANCE_STATES}")
@@ -181,6 +197,8 @@ class ApplianceCreate(BaseModel):
             steps = [s for s in [self.state_step_1, self.state_step_2, self.state_step_3, self.state_step_4, self.state_step_5] if s is not None]
             if len(steps) < 2 or len(steps) > 5:
                 raise ValueError("Appliance must have between 2 and 5 configured steps")
+            if len(set(steps)) != len(steps):
+                raise ValueError("Appliance cycle steps must not contain duplicate states")
             for step in steps:
                 if step not in CANONICAL_APPLIANCE_STATES:
                     raise ValueError(f"Invalid cycle step '{step}'. Must be one of {CANONICAL_APPLIANCE_STATES}")
@@ -217,15 +235,17 @@ class ApplianceUpdate(BaseModel):
     state_step_5: Optional[str] = None
     cycle_steps: Optional[list[str]] = None
     timer_enabled: Optional[bool] = None
-    default_timer_minutes: Optional[int] = None
+    default_timer_minutes: Optional[int] = Field(default=None, ge=1, le=MAX_TIMER_MINUTES)
 
     @model_validator(mode="after")
     def validate_and_populate_steps(self) -> "ApplianceUpdate":
-        if self.icon and not self.type:
+        if self.icon and self.type is None:
             self.type = self.icon
         if self.cycle_steps is not None:
             if len(self.cycle_steps) < 2 or len(self.cycle_steps) > 5:
                 raise ValueError("cycle_steps must have between 2 and 5 steps")
+            if len(set(self.cycle_steps)) != len(self.cycle_steps):
+                raise ValueError("cycle_steps must not contain duplicate states")
             for step in self.cycle_steps:
                 if step not in CANONICAL_APPLIANCE_STATES:
                     raise ValueError(f"Invalid cycle step '{step}'. Must be one of {CANONICAL_APPLIANCE_STATES}")
@@ -238,6 +258,8 @@ class ApplianceUpdate(BaseModel):
             steps = [s for s in [self.state_step_1, self.state_step_2, self.state_step_3, self.state_step_4, self.state_step_5] if s is not None]
             if len(steps) < 2 or len(steps) > 5:
                 raise ValueError("Appliance must have between 2 and 5 configured steps")
+            if len(set(steps)) != len(steps):
+                raise ValueError("Appliance cycle steps must not contain duplicate states")
             for step in steps:
                 if step not in CANONICAL_APPLIANCE_STATES:
                     raise ValueError(f"Invalid cycle step '{step}'. Must be one of {CANONICAL_APPLIANCE_STATES}")

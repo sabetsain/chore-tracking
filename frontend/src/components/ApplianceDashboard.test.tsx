@@ -289,4 +289,79 @@ describe('ApplianceDashboard Component', () => {
     await user.click(markEmptiedBtn);
     expect(mockOnUpdateState).toHaveBeenCalledWith('dw-1', 'dirty');
   });
+
+  it('shows "Former Member" for deleted actors on manual/reset/config_reset logs and "System" for non-manual logs', async () => {
+    const user = userEvent.setup();
+    const deletedActorLogs: ApplianceStateLog[] = [
+      {
+        id: 'log-manual',
+        appliance_id: 'app-1',
+        from_state: 'empty',
+        to_state: 'dirty',
+        trigger_source: 'manual',
+        actor_member_id: null,
+        actor_member: null,
+        created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+      },
+      {
+        id: 'log-reset',
+        appliance_id: 'app-1',
+        from_state: 'running',
+        to_state: 'empty',
+        trigger_source: 'reset',
+        actor_member_id: null,
+        actor_member: null,
+        created_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+      },
+      {
+        id: 'log-config-reset',
+        appliance_id: 'app-1',
+        from_state: 'dirty',
+        to_state: 'empty',
+        trigger_source: 'config_reset',
+        actor_member_id: null,
+        actor_member: null,
+        created_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+      },
+      {
+        id: 'log-legacy-sensor',
+        appliance_id: 'app-1',
+        from_state: 'empty',
+        to_state: 'running',
+        trigger_source: 'sensor_webhook',
+        actor_member_id: null,
+        actor_member: null,
+        created_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+      },
+      {
+        id: 'log-system',
+        appliance_id: 'app-1',
+        from_state: 'running',
+        to_state: 'running',
+        trigger_source: 'timer',
+        actor_member_id: null,
+        actor_member: null,
+        created_at: new Date(Date.now() - 50 * 60 * 1000).toISOString(),
+      },
+    ];
+    mockOnFetchHistory.mockResolvedValueOnce(deletedActorLogs);
+
+    render(
+      <ApplianceDashboard
+        appliances={mockAppliances}
+        onUpdateState={mockOnUpdateState}
+        onFetchHistory={mockOnFetchHistory}
+        onCreateAppliance={mockOnCreateAppliance}
+      />
+    );
+
+    const historyBtns = screen.getAllByRole('button', { name: /history/i });
+    await user.click(historyBtns[0]);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Former Member')).toHaveLength(3);
+      expect(screen.getAllByText('System')).toHaveLength(2);
+      expect(screen.queryByText('IoT Sensor')).not.toBeInTheDocument();
+    });
+  });
 });

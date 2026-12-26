@@ -286,4 +286,23 @@ describe('ApplianceCard Component', () => {
 
     expect(mockOnViewHistory).toHaveBeenCalledWith(baseAppliance);
   });
+
+  it('prefers type over deprecated icon alias when rendering subtitle label', () => {
+    const applianceWithBoth: Appliance = {
+      ...baseAppliance,
+      type: 'washer',
+      icon: 'coffee',
+    };
+
+    render(
+      <ApplianceCard
+        appliance={applianceWithBoth}
+        onUpdateState={mockOnUpdateState}
+        onViewHistory={mockOnViewHistory}
+      />
+    );
+
+    expect(screen.getByText('washer')).toBeInTheDocument();
+    expect(screen.queryByText('coffee')).not.toBeInTheDocument();
+  });
 });

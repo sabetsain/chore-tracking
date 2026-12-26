@@ -311,3 +311,136 @@ async def test_update_appliance_cross_household_returns_404(client: AsyncClient)
     )
     assert put_res.status_code == 404
 
+
+@pytest.mark.asyncio
+async def test_duplicate_cycle_steps_rejected_on_create_and_update(client: AsyncClient):
+    hh = await client.post("/api/v1/households", json={"name": "Dup Steps", "nickname": "U1"})
+    token = hh.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res_dup = await client.post(
+        "/api/v1/appliances",
+        headers=headers,
+        json={"name": "Loop Washer", "cycle_steps": ["empty", "running", "empty"]},
+    )
+    assert res_dup.status_code == 422
+
+    res_pos_dup = await client.post(
+        "/api/v1/appliances",
+        headers=headers,
+        json={"name": "Pos Dup", "state_step_1": "empty", "state_step_2": "empty"},
+    )
+    assert res_pos_dup.status_code == 422
+
+    apps = (await client.get("/api/v1/appliances", headers=headers)).json()
+    app_id = apps[0]["id"]
+    put_dup = await client.put(
+        f"/api/v1/appliances/{app_id}",
+        headers=headers,
+        json={"cycle_steps": ["dirty", "running", "dirty"]},
+    )
+    assert put_dup.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_type_takes_precedence_over_icon_alias(client: AsyncClient):
+    hh = await client.post("/api/v1/households", json={"name": "Icon Prec", "nickname": "U1"})
+    token = hh.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Both provided: type wins
+    res_both = await client.post(
+        "/api/v1/appliances",
+        headers=headers,
+        json={"name": "Type Wins", "type": "washer", "icon": "coffee"},
+    )
+    assert res_both.status_code == 201
+    assert res_both.json()["type"] == "washer"
+    assert res_both.json()["icon"] == "washer"
+
+    app_id = res_both.json()["id"]
+    put_both = await client.put(
+        f"/api/v1/appliances/{app_id}",
+        headers=headers,
+        json={"type": "dryer", "icon": "bot"},
+    )
+    assert put_both.status_code == 200
+    assert put_both.json()["type"] == "dryer"
+
+    # Explicit type="custom" still wins over deprecated icon alias
+    res_custom = await client.post(
+        "/api/v1/appliances",
+        headers=headers,
+        json={"name": "Explicit Custom", "type": "custom", "icon": "coffee"},
+    )
+    assert res_custom.status_code == 201
+    assert res_custom.json()["type"] == "custom"
+
+    # Only icon provided: acts as deprecated alias
+    res_icon = await client.post(
+        "/api/v1/appliances",
+        headers=headers,
+        json={"name": "Icon Only", "icon": "coffee"},
+    )
+    assert res_icon.status_code == 201
+    assert res_icon.json()["type"] == "coffee"
+
+
+@pytest.mark.asyncio
+async def test_default_timer_bounds_and_partial_null_updates(client: AsyncClient):
+    hh = await client.post("/api/v1/households", json={"name": "Bounds House", "nickname": "U1"})
+    token = hh.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Create timer > 720 or <= 0 fails
+    assert (
+        await client.post(
+            "/api/v1/appliances",
+            headers=headers,
+            json={"name": "Too Long", "timer_enabled": True, "default_timer_minutes": 721},
+        )
+    ).status_code == 422
+    assert (
+        await client.post(
+            "/api/v1/appliances",
+            headers=headers,
+            json={"name": "Zero", "timer_enabled": True, "default_timer_minutes": 0},
+        )
+    ).status_code == 422
+
+    created = await client.post(
+        "/api/v1/appliances",
+        headers=headers,
+        json={
+            "name": "Kettle",
+            "cycle_steps": ["empty", "running", "clean"],
+            "timer_enabled": True,
+            "default_timer_minutes": 15,
+        },
+    )
+    assert created.status_code == 201
+    app_id = created.json()["id"]
+
+    # Update timer > 720 fails
+    assert (
+        await client.put(
+            f"/api/v1/appliances/{app_id}",
+            headers=headers,
+            json={"default_timer_minutes": 721},
+        )
+    ).status_code == 422
+
+    # Partial null update clears default_timer_minutes and state_step_3
+    cleared = await client.put(
+        f"/api/v1/appliances/{app_id}",
+        headers=headers,
+        json={"default_timer_minutes": None, "state_step_3": None},
+    )
+    assert cleared.status_code == 200
+    data = cleared.json()
+    assert data["default_timer_minutes"] is None
+    assert data["state_step_3"] is None
+    assert data["state_step_1"] == "empty"
+    assert data["state_step_2"] == "running"
+
+

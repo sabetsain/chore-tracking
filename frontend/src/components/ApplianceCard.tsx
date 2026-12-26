@@ -162,7 +162,7 @@ export function ApplianceCard({
 
   const nextState = computeNextState(appliance);
   const actionConfig = getActionStyle(nextState);
-  const Icon = getApplianceIcon(appliance.icon || appliance.type);
+  const Icon = getApplianceIcon(appliance.type || appliance.icon);
   const ActionIcon = actionConfig.icon;
   const tilt = appliance.id.charCodeAt(appliance.id.length - 1) % 2 === 0 ? 'left' : 'right';
 
@@ -290,7 +290,7 @@ export function ApplianceCard({
                 {appliance.name}
               </h3>
               <span className="font-mono text-[11px] text-ink-muted dark:text-slate-400 capitalize tracking-wider">
-                {appliance.icon || appliance.type}
+                {appliance.type || appliance.icon}
               </span>
             </div>
           </div>

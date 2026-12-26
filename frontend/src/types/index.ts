@@ -129,7 +129,8 @@ export interface ChoreAssignment {
 export interface ChoreLog {
   id: string;
   assignment_id: string;
-  actor_member_id: string;
+  actor_member_id: string | null;
+  log_type?: 'duty_instance' | 'swap';
   note?: string | null;
   logged_at: string;
   actor_member?: Member | null;

@@ -16,7 +16,6 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import UUID
 
@@ -119,7 +118,7 @@ class Member(Base):
         "ChoreAssignment",
         foreign_keys="ChoreAssignment.member_id",
         back_populates="member",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="selectin",
     )
     completed_assignments: Mapped[list["ChoreAssignment"]] = relationship(
@@ -131,7 +130,7 @@ class Member(Base):
     chore_logs: Mapped[list["ChoreLog"]] = relationship(
         "ChoreLog",
         back_populates="actor_member",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="selectin",
     )
     appliance_state_logs: Mapped[list["ApplianceStateLog"]] = relationship(
@@ -235,6 +234,7 @@ class ChoreAssignment(Base):
     )
 
     __table_args__ = (
+        UniqueConstraint("chore_id", "week_start_date", name="uq_chore_assignment_week"),
         CheckConstraint(
             "status IN ('pending', 'completed', 'skipped', 'swapped')",
             name="ck_assignment_status",
@@ -277,22 +277,32 @@ class ChoreLog(Base):
         nullable=False,
         index=True,
     )
-    actor_member_id: Mapped[uuid.UUID] = mapped_column(
+    actor_member_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("members.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("members.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
+    )
+    log_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="duty_instance", server_default="duty_instance"
     )
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     logged_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    __table_args__ = (
+        CheckConstraint(
+            "log_type IN ('duty_instance', 'swap')",
+            name="ck_chore_log_type",
+        ),
+    )
+
     # Relationships
     assignment: Mapped["ChoreAssignment"] = relationship(
         "ChoreAssignment", back_populates="logs", lazy="selectin"
     )
-    actor_member: Mapped["Member"] = relationship(
+    actor_member: Mapped[Optional["Member"]] = relationship(
         "Member", back_populates="chore_logs", lazy="selectin"
     )
 
@@ -356,6 +366,9 @@ class Appliance(Base):
         DateTime(timezone=True), nullable=True
     )
     timer_ends_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    timer_notified_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 
@@ -472,6 +485,10 @@ class PushSubscription(Base):
     auth_key: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("endpoint", name="uq_push_subscriptions_endpoint"),
     )
 
     # Relationships

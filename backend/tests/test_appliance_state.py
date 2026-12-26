@@ -451,3 +451,90 @@ async def test_dishwasher_3_step_cycle(client: AsyncClient):
     )
     assert res3.status_code == 200
     assert res3.json()["current_state"] == "dirty"
+
+
+@pytest.mark.asyncio
+async def test_force_transition_normalizes_legacy_alias_and_rejects_unconfigured_state(
+    client: AsyncClient,
+):
+    hh = await client.post(
+        "/api/v1/households",
+        json={"name": "Alias Force House", "nickname": "Alice"},
+    )
+    headers = {"Authorization": f"Bearer {hh.json()['access_token']}"}
+    washer = next(
+        a for a in (await client.get("/api/v1/appliances", headers=headers)).json()
+        if a["type"] == "washer"
+    )
+
+    # force=True with clean_needs_emptying normalizes to needs_attention
+    res = await client.post(
+        f"/api/v1/appliances/{washer['id']}/state",
+        headers=headers,
+        json={"to_state": "clean_needs_emptying", "force": True},
+    )
+    assert res.status_code == 200
+    assert res.json()["current_state"] == "needs_attention"
+
+    # Appliance without needs_attention rejects forced clean_needs_emptying with 400 (not 500)
+    custom = (
+        await client.post(
+            "/api/v1/appliances",
+            headers=headers,
+            json={"name": "Steam Mop", "cycle_steps": ["empty", "running", "clean"]},
+        )
+    ).json()
+    res_bad = await client.post(
+        f"/api/v1/appliances/{custom['id']}/state",
+        headers=headers,
+        json={"to_state": "clean_needs_emptying", "force": True},
+    )
+    assert res_bad.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_timer_upper_bound_and_notified_at_reset(
+    client: AsyncClient, db_session: AsyncSession
+):
+    hh = await client.post(
+        "/api/v1/households",
+        json={"name": "Timer Max House", "nickname": "Alice"},
+    )
+    headers = {"Authorization": f"Bearer {hh.json()['access_token']}"}
+    washer = next(
+        a for a in (await client.get("/api/v1/appliances", headers=headers)).json()
+        if a["type"] == "washer"
+    )
+    washer_id = uuid.UUID(washer["id"])
+
+    # Reject timer > 720 minutes
+    res_too_long = await client.post(
+        f"/api/v1/appliances/{washer_id}/state",
+        headers=headers,
+        json={"to_state": "running", "timer_duration_minutes": 721},
+    )
+    assert res_too_long.status_code == 400
+    assert "720" in res_too_long.json()["detail"]
+
+    # Boundary 720 succeeds
+    res_ok = await client.post(
+        f"/api/v1/appliances/{washer_id}/state",
+        headers=headers,
+        json={"to_state": "running", "timer_duration_minutes": 720},
+    )
+    assert res_ok.status_code == 200
+
+    # Mark timer_notified_at and verify reset clears it
+    db_app = await db_session.get(Appliance, washer_id)
+    db_app.timer_notified_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    reset_res = await client.post(
+        f"/api/v1/appliances/{washer_id}/reset",
+        headers=headers,
+    )
+    assert reset_res.status_code == 200
+    db_session.expire_all()
+    db_app = await db_session.get(Appliance, washer_id)
+    assert db_app.timer_notified_at is None
+

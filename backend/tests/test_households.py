@@ -156,3 +156,62 @@ async def test_join_household_duplicate_nickname(client: AsyncClient):
     assert response.status_code == 400
     assert "already" in response.json()["detail"].lower()
 
+
+@pytest.mark.asyncio
+async def test_create_household_invalid_timezone_rejected(client: AsyncClient):
+    payload = {
+        "name": "Bad TZ House",
+        "timezone": "Mars/Olympus_Mons",
+        "nickname": "Astro",
+    }
+    response = await client.post("/api/v1/households", json=payload)
+    assert response.status_code == 422
+
+
+def test_get_current_week_start_invalid_tz_falls_back_to_utc(caplog):
+    import logging
+    from datetime import datetime, timedelta, timezone
+    from app.services.chore_service import get_current_week_start
+
+    with caplog.at_level(logging.WARNING, logger="app.services.chore_service"):
+        ws = get_current_week_start(tz_name="Invalid/Timezone_Name")
+
+    utc_today = datetime.now(timezone.utc).date()
+    expected = utc_today - timedelta(days=(utc_today.weekday() + 1) % 7)
+    assert ws == expected
+    assert "falling back to UTC" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_update_chore_clears_description_with_explicit_null(client: AsyncClient):
+    hh = await client.post("/api/v1/households", json={"name": "Null Desc", "nickname": "Owner"})
+    headers = {"Authorization": f"Bearer {hh.json()['access_token']}"}
+
+    created = await client.post(
+        "/api/v1/chores",
+        headers=headers,
+        json={"title": "Mop", "description": "Use pine soap", "effort_weight": 2},
+    )
+    assert created.status_code == 201
+    chore_id = created.json()["id"]
+    assert created.json()["description"] == "Use pine soap"
+
+    # Omitting description preserves it
+    unchanged = await client.patch(
+        f"/api/v1/chores/{chore_id}",
+        headers=headers,
+        json={"title": "Mop Kitchen"},
+    )
+    assert unchanged.status_code == 200
+    assert unchanged.json()["description"] == "Use pine soap"
+
+    # Explicit null clears it
+    cleared = await client.patch(
+        f"/api/v1/chores/{chore_id}",
+        headers=headers,
+        json={"description": None},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["description"] is None
+
+

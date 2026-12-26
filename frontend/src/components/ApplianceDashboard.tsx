@@ -237,8 +237,10 @@ function ApplianceDashboardView({
                             </>
                           ) : (
                             <span className="font-sans font-semibold text-xs text-ink-muted dark:text-slate-400">
-                              {log.trigger_source === 'sensor_webhook'
-                                ? 'IoT Sensor'
+                              {log.trigger_source === 'manual' ||
+                              log.trigger_source === 'reset' ||
+                              log.trigger_source === 'config_reset'
+                                ? 'Former Member'
                                 : 'System'}
                             </span>
                           )}

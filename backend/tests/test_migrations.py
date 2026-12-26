@@ -209,3 +209,121 @@ def test_custom_appliance_engine_backfill(alembic_config):
 
     engine.dispose()
 
+
+def test_migration_0003_downgrade_remaps_states(alembic_config):
+    config, db_url = alembic_config
+    command.upgrade(config, "0003_custom_appliance_engine")
+
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO households (id, name, invite_code, timezone, created_at) "
+            "VALUES ('hh-1', 'Downgrade House', 'DWN001', 'UTC', CURRENT_TIMESTAMP)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO appliances (id, household_id, name, type, current_state, state_step_1, state_step_2, state_step_3, state_updated_at) "
+            "VALUES ('app-1', 'hh-1', 'Washer', 'washer', 'needs_attention', 'empty', 'running', 'needs_attention', CURRENT_TIMESTAMP)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO appliances (id, household_id, name, type, current_state, state_step_1, state_step_2, state_step_3, state_updated_at) "
+            "VALUES ('app-2', 'hh-1', 'Oven', 'custom', 'clean', 'dirty', 'running', 'clean', CURRENT_TIMESTAMP)"
+        )
+
+    command.downgrade(config, "0002_add_chore_rotation_active")
+
+    with engine.connect() as conn:
+        states = dict(
+            conn.exec_driver_sql("SELECT id, current_state FROM appliances").fetchall()
+        )
+        assert states["app-1"] == "clean_needs_emptying"
+        assert states["app-2"] == "clean_needs_emptying"
+
+    engine.dispose()
+
+
+def test_migration_0004_dedup_constraints_and_downgrade(alembic_config):
+    config, db_url = alembic_config
+    command.upgrade(config, "0003_custom_appliance_engine")
+
+    engine = create_engine(db_url)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO households (id, name, invite_code, timezone, created_at) "
+            "VALUES ('hh1', 'Dedup House', 'DED001', 'UTC', CURRENT_TIMESTAMP)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO members (id, household_id, nickname, role, status, created_at) "
+            "VALUES ('m1', 'hh1', 'Alice', 'admin', 'active', CURRENT_TIMESTAMP)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO chores (id, household_id, title, effort_weight, completion_type, is_active, created_at) "
+            "VALUES ('c1', 'hh1', 'Dishes', 2, 'continuous_duty', 1, CURRENT_TIMESTAMP)"
+        )
+        # Two duplicate assignments for same (chore_id, week_start_date): keep completed 'a2'
+        conn.exec_driver_sql(
+            "INSERT INTO chore_assignments (id, chore_id, member_id, week_start_date, status) "
+            "VALUES ('a1', 'c1', 'm1', '2026-12-20', 'pending')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO chore_assignments (id, chore_id, member_id, week_start_date, status, completed_at) "
+            "VALUES ('a2', 'c1', 'm1', '2026-12-20', 'completed', '2026-12-21 10:00:00')"
+        )
+        # Log on duplicate a1 should be removed; log on kept a2 should survive
+        conn.exec_driver_sql(
+            "INSERT INTO chore_logs (id, assignment_id, actor_member_id, note, logged_at) "
+            "VALUES ('l1', 'a1', 'm1', 'dup log', CURRENT_TIMESTAMP)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO chore_logs (id, assignment_id, actor_member_id, note, logged_at) "
+            "VALUES ('l2', 'a2', 'm1', 'kept log', CURRENT_TIMESTAMP)"
+        )
+        # Duplicate push subscriptions for same endpoint: keep latest 's2'
+        conn.exec_driver_sql(
+            "INSERT INTO push_subscriptions (id, member_id, household_id, endpoint, p256dh_key, auth_key, created_at) "
+            "VALUES ('s1', 'm1', 'hh1', 'https://push.test/ep1', 'oldk', 'olda', '2026-01-01 00:00:00')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO push_subscriptions (id, member_id, household_id, endpoint, p256dh_key, auth_key, created_at) "
+            "VALUES ('s2', 'm1', 'hh1', 'https://push.test/ep1', 'newk', 'newa', '2026-02-01 00:00:00')"
+        )
+
+    command.upgrade(config, "0004_integrity_and_timer_notified")
+
+    inspector = inspect(engine)
+    app_cols = {c["name"] for c in inspector.get_columns("appliances")}
+    assert "timer_notified_at" in app_cols
+
+    log_cols = {c["name"]: c for c in inspector.get_columns("chore_logs")}
+    assert "log_type" in log_cols
+    assert log_cols["actor_member_id"]["nullable"] is True
+
+    with engine.begin() as conn:
+        assignments = conn.exec_driver_sql("SELECT id, status FROM chore_assignments").fetchall()
+        assert assignments == [("a2", "completed")]
+
+        logs = conn.exec_driver_sql("SELECT id, log_type, note FROM chore_logs").fetchall()
+        assert logs == [("l2", "duty_instance", "kept log")]
+
+        subs = conn.exec_driver_sql("SELECT id, p256dh_key FROM push_subscriptions").fetchall()
+        assert subs == [("s2", "newk")]
+
+        # Verify FK ON DELETE SET NULL on chore_logs.actor_member_id with foreign_keys=ON
+        conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+        conn.exec_driver_sql("DELETE FROM members WHERE id = 'm1'")
+        actor_after_delete = conn.exec_driver_sql(
+            "SELECT actor_member_id FROM chore_logs WHERE id = 'l2'"
+        ).scalar_one()
+        assert actor_after_delete is None
+
+    # Downgrade back to 0003 safely handles NULL actor_member_id
+    command.downgrade(config, "0003_custom_appliance_engine")
+    inspector = inspect(engine)
+    app_cols_after = {c["name"] for c in inspector.get_columns("appliances")}
+    assert "timer_notified_at" not in app_cols_after
+    log_cols_after = {c["name"]: c for c in inspector.get_columns("chore_logs")}
+    assert "log_type" not in log_cols_after
+    assert log_cols_after["actor_member_id"]["nullable"] is False
+
+    engine.dispose()
+
+

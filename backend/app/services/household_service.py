@@ -1,6 +1,6 @@
 import uuid
 from typing import Optional
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Household, Member
@@ -18,6 +18,10 @@ class HouseholdNotFoundError(Exception):
 
 
 class MemberNotFoundError(Exception):
+    pass
+
+
+class MemberValidationError(Exception):
     pass
 
 
@@ -264,7 +268,11 @@ async def delete_member(
     db: AsyncSession,
     household_id: uuid.UUID,
     member_id: uuid.UUID,
+    actor_member_id: Optional[uuid.UUID] = None,
 ) -> None:
+    if actor_member_id is not None and member_id == actor_member_id:
+        raise MemberValidationError("You cannot delete your own account")
+
     stmt = select(Member).where(
         Member.id == member_id,
         Member.household_id == household_id,
@@ -273,6 +281,15 @@ async def delete_member(
     member_to_delete = res.scalar_one_or_none()
     if not member_to_delete:
         raise MemberNotFoundError("Member not found in this household")
+
+    if member_to_delete.role == "admin":
+        admin_count_stmt = select(func.count(Member.id)).where(
+            Member.household_id == household_id,
+            Member.role == "admin",
+        )
+        admin_count = (await db.execute(admin_count_stmt)).scalar_one()
+        if admin_count <= 1:
+            raise MemberValidationError("Cannot delete the last admin of the household")
 
     await db.delete(member_to_delete)
     await db.commit()

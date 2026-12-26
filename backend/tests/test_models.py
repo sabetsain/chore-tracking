@@ -517,3 +517,76 @@ async def test_relationships_navigation(db_session: AsyncSession):
     assert assignment_res.member.nickname == "Hank"
     assert len(assignment_res.logs) == 1
     assert assignment_res.logs[0].note == "Done"
+    assert assignment_res.logs[0].log_type == "duty_instance"
+
+
+@pytest.mark.asyncio
+async def test_iteration1_constraints(db_session: AsyncSession):
+    household = Household(name="Constraint House", invite_code="CNST01")
+    db_session.add(household)
+    await db_session.flush()
+
+    member = Member(household_id=household.id, nickname="Eve", role="admin")
+    chore = Chore(household_id=household.id, title="Vacuum", effort_weight=2)
+    db_session.add_all([member, chore])
+    await db_session.flush()
+
+    a1 = ChoreAssignment(
+        chore_id=chore.id,
+        member_id=member.id,
+        week_start_date=date(2026, 12, 20),
+    )
+    db_session.add(a1)
+    await db_session.commit()
+
+    household_id = household.id
+    member_id = member.id
+    chore_id = chore.id
+    a1_id = a1.id
+
+    # Duplicate (chore_id, week_start_date) rejected
+    a2 = ChoreAssignment(
+        chore_id=chore_id,
+        member_id=member_id,
+        week_start_date=date(2026, 12, 20),
+    )
+    db_session.add(a2)
+    with pytest.raises(IntegrityError):
+        await db_session.commit()
+    await db_session.rollback()
+
+    # Invalid ChoreLog.log_type rejected
+    bad_log = ChoreLog(
+        assignment_id=a1_id,
+        actor_member_id=member_id,
+        log_type="invalid_type",
+        note="Bad",
+    )
+    db_session.add(bad_log)
+    with pytest.raises(IntegrityError):
+        await db_session.commit()
+    await db_session.rollback()
+
+    # Duplicate PushSubscription.endpoint rejected
+    sub1 = PushSubscription(
+        household_id=household_id,
+        member_id=member_id,
+        endpoint="https://push.example.com/dup",
+        p256dh_key="k1",
+        auth_key="a1",
+    )
+    db_session.add(sub1)
+    await db_session.commit()
+
+    sub2 = PushSubscription(
+        household_id=household_id,
+        member_id=member_id,
+        endpoint="https://push.example.com/dup",
+        p256dh_key="k2",
+        auth_key="a2",
+    )
+    db_session.add(sub2)
+    with pytest.raises(IntegrityError):
+        await db_session.commit()
+    await db_session.rollback()
+
