@@ -32,7 +32,7 @@ export const PaperCard = React.forwardRef<HTMLElement, PaperCardProps>(
   ) => {
     const variantClasses: Record<PaperCardVariant, string> = {
       card: 'bg-[var(--canvas-card,#FDFAF6)] dark:bg-[var(--canvas-card,#1F1D1A)] border-[var(--border-stone,#E3DDD5)] dark:border-[var(--border-stone,#2E2A26)]',
-      sheet: 'bg-[var(--canvas-card,#FDFAF6)] dark:bg-[var(--canvas-card,#1F1D1A)] border-[var(--border-stone,#E3DDD5)] dark:border-[var(--border-stone,#2E2A26)]',
+      sheet: 'bg-[var(--canvas-bg,#F4EFEA)] dark:bg-[#191715] border-[var(--border-stone,#E3DDD5)] dark:border-[var(--border-stone,#2E2A26)]',
       manila: 'bg-paper-manila border-[var(--border-stone,#E3DDD5)] dark:bg-[#2C3952] dark:border-slate-600/80',
       postit: 'bg-paper-postit border-[var(--border-stone,#E3DDD5)] dark:bg-[#37435B] dark:border-slate-600/80',
     };

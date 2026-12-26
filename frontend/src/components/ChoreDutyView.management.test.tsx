@@ -1,10 +1,41 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ChoreDutyView } from './ChoreDutyView';
-import { EditChoreModal } from './EditChoreModal';
+import { ChoreFormModal } from './ChoreFormModal';
 import { UpForGrabsPool } from './UpForGrabsPool';
+import { ToastProvider } from './ui';
+import { api } from '../api/client';
 import { Chore, ChoreAssignment, Household, Member } from '../types';
+
+const mockUpdateStatus = vi.fn();
+let mockAuthState: {
+  member: Member;
+  household: Household;
+  updateStatus: typeof mockUpdateStatus;
+  refreshMe: ReturnType<typeof vi.fn>;
+};
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => mockAuthState,
+}));
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      listAssignments: vi.fn(),
+      listMembers: vi.fn(),
+      unclaimChore: vi.fn(),
+      updateChore: vi.fn(),
+      deleteChore: vi.fn(),
+      claimChore: vi.fn(),
+    },
+  };
+});
 
 describe('ChoreDutyView & Management Components', () => {
   const currentMember: Member = {
@@ -51,117 +82,97 @@ describe('ChoreDutyView & Management Components', () => {
     chore_rotation_active: true,
   };
 
-  const mockOnCompleteChore = vi.fn();
-  const mockOnLogDuty = vi.fn();
-  const mockOnToggleAway = vi.fn();
-  const mockOnUnclaimChore = vi.fn();
-  const mockOnEditChore = vi.fn();
-  const mockOnDeleteChore = vi.fn();
-  const mockOnUpdateChore = vi.fn();
+  const renderWithProviders = (
+    ui: React.ReactElement,
+    {
+      household = inactiveHousehold,
+      assignments = [sampleAssignment],
+      members = [currentMember],
+    }: { household?: Household; assignments?: ChoreAssignment[]; members?: Member[] } = {}
+  ) => {
+    mockAuthState = {
+      member: currentMember,
+      household,
+      updateStatus: mockUpdateStatus,
+      refreshMe: vi.fn().mockResolvedValue(undefined),
+    };
+    vi.mocked(api.listAssignments).mockResolvedValue(assignments);
+    vi.mocked(api.listMembers).mockResolvedValue(members);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(['chores', 'assignments'], assignments);
+    qc.setQueryData(['members'], members);
+
+    return render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>{ui}</ToastProvider>
+      </QueryClientProvider>
+    );
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('renders Unclaim button when rotation is inactive and clicking it triggers onUnclaimChore', async () => {
+  it('renders Unclaim button when rotation is inactive and clicking it triggers unclaimChore', async () => {
     const user = userEvent.setup();
+    vi.mocked(api.unclaimChore).mockResolvedValueOnce({ ...sampleAssignment, member_id: null });
 
-    render(
-      <ChoreDutyView
-        currentMember={currentMember}
-        household={inactiveHousehold}
-        assignments={[sampleAssignment]}
-        onCompleteChore={mockOnCompleteChore}
-        onLogDuty={mockOnLogDuty}
-        onToggleAway={mockOnToggleAway}
-        onUnclaimChore={mockOnUnclaimChore}
-        onEditChore={mockOnEditChore}
-      />
-    );
+    renderWithProviders(<ChoreDutyView />);
 
     const unclaimBtn = screen.getByRole('button', { name: /release or unclaim chore/i });
     expect(unclaimBtn).toBeInTheDocument();
 
     await user.click(unclaimBtn);
-    expect(mockOnUnclaimChore).toHaveBeenCalledWith('a-1');
+    expect(api.unclaimChore).toHaveBeenCalledWith('a-1');
   });
 
   it('does NOT render Unclaim button when rotation is active', () => {
-    render(
-      <ChoreDutyView
-        currentMember={currentMember}
-        household={activeHousehold}
-        assignments={[sampleAssignment]}
-        onCompleteChore={mockOnCompleteChore}
-        onLogDuty={mockOnLogDuty}
-        onToggleAway={mockOnToggleAway}
-        onUnclaimChore={mockOnUnclaimChore}
-        onEditChore={mockOnEditChore}
-      />
-    );
+    renderWithProviders(<ChoreDutyView />, { household: activeHousehold });
 
     expect(screen.queryByRole('button', { name: /release or unclaim chore/i })).not.toBeInTheDocument();
   });
 
-  it('renders Edit button on chore cards and clicking it invokes onEditChore', async () => {
+  it('renders Edit button on chore cards and opens co-located ChoreFormModal in edit mode', async () => {
     const user = userEvent.setup();
-
-    render(
-      <ChoreDutyView
-        currentMember={currentMember}
-        household={inactiveHousehold}
-        assignments={[sampleAssignment]}
-        onCompleteChore={mockOnCompleteChore}
-        onLogDuty={mockOnLogDuty}
-        onToggleAway={mockOnToggleAway}
-        onEditChore={mockOnEditChore}
-      />
-    );
+    renderWithProviders(<ChoreDutyView />);
 
     const editBtn = screen.getByRole('button', { name: /edit clean microwave/i });
-    expect(editBtn).toBeInTheDocument();
-
     await user.click(editBtn);
-    expect(mockOnEditChore).toHaveBeenCalledWith(sampleChore);
+
+    expect(screen.getByRole('dialog', { name: /edit chore/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/chore title/i)).toHaveValue('Clean Microwave');
   });
 
-  it('EditChoreModal pre-populates, updates chore data, and invokes onUpdateChore', async () => {
+  it('ChoreFormModal pre-populates, updates chore data, and invokes onSubmit', async () => {
     const user = userEvent.setup();
     const mockOnClose = vi.fn();
+    const mockOnSubmit = vi.fn().mockResolvedValueOnce(undefined);
+    const mockOnDelete = vi.fn();
 
     render(
-      <EditChoreModal
+      <ChoreFormModal
+        isOpen={true}
         chore={sampleChore}
         onClose={mockOnClose}
-        onUpdateChore={mockOnUpdateChore}
-        onDeleteChore={mockOnDeleteChore}
+        onSubmit={mockOnSubmit}
+        onDelete={mockOnDelete}
       />
     );
 
-    // Verify pre-populated values
     const titleInput = screen.getByLabelText(/chore title/i);
     expect(titleInput).toHaveValue('Clean Microwave');
 
     const descInput = screen.getByLabelText(/description/i);
     expect(descInput).toHaveValue('Wipe inside with lemon water');
 
-    // Update title and effort points
     await user.clear(titleInput);
     await user.type(titleInput, 'Deep Steam Microwave');
+    await user.click(screen.getByRole('button', { name: /4 pts/i }));
+    await user.click(screen.getByRole('button', { name: /continuous duty/i }));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
 
-    // Select 4 pts
-    const fourPtsBtn = screen.getByRole('button', { name: /4 pts/i });
-    await user.click(fourPtsBtn);
-
-    // Select continuous duty
-    const continuousBtn = screen.getByRole('button', { name: /continuous duty/i });
-    await user.click(continuousBtn);
-
-    // Save
-    const saveBtn = screen.getByRole('button', { name: /save changes/i });
-    await user.click(saveBtn);
-
-    expect(mockOnUpdateChore).toHaveBeenCalledWith('c-1', {
+    expect(mockOnSubmit).toHaveBeenCalledWith({
       title: 'Deep Steam Microwave',
       description: 'Wipe inside with lemon water',
       effort_weight: 4,
@@ -170,32 +181,34 @@ describe('ChoreDutyView & Management Components', () => {
     expect(mockOnClose).toHaveBeenCalled();
   });
 
-  it('EditChoreModal confirms and invokes onDeleteChore when Delete button is clicked', async () => {
+  it('ChoreFormModal confirms via ConfirmDialog and invokes onDelete when Delete is clicked', async () => {
     const user = userEvent.setup();
     const mockOnClose = vi.fn();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const mockOnSubmit = vi.fn();
+    const mockOnDelete = vi.fn().mockResolvedValueOnce(undefined);
 
     render(
-      <EditChoreModal
+      <ChoreFormModal
+        isOpen={true}
         chore={sampleChore}
         onClose={mockOnClose}
-        onUpdateChore={mockOnUpdateChore}
-        onDeleteChore={mockOnDeleteChore}
+        onSubmit={mockOnSubmit}
+        onDelete={mockOnDelete}
       />
     );
 
-    const deleteBtn = screen.getByRole('button', { name: /delete chore from ledger/i });
-    await user.click(deleteBtn);
+    await user.click(screen.getByRole('button', { name: /delete chore from ledger/i }));
+    expect(screen.getByRole('dialog', { name: /^delete chore$/i })).toBeInTheDocument();
 
-    expect(window.confirm).toHaveBeenCalled();
-    expect(mockOnDeleteChore).toHaveBeenCalledWith('c-1');
+    await user.click(screen.getByRole('button', { name: /^delete chore$/i }));
+    expect(mockOnDelete).toHaveBeenCalledWith('c-1');
     expect(mockOnClose).toHaveBeenCalled();
   });
 
-  it('UpForGrabsPool allows editing and deleting chores from sticky notes', async () => {
+  it('UpForGrabsPool allows editing and deleting chores via ConfirmDialog', async () => {
     const user = userEvent.setup();
-    const mockOnClaim = vi.fn();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const mockOnEditChore = vi.fn();
+    vi.mocked(api.deleteChore).mockResolvedValueOnce(undefined);
 
     const poolAssignment: ChoreAssignment = {
       id: 'a-unassigned',
@@ -206,24 +219,16 @@ describe('ChoreDutyView & Management Components', () => {
       chore: sampleChore,
     };
 
-    render(
-      <UpForGrabsPool
-        chores={[poolAssignment]}
-        onClaimChore={mockOnClaim}
-        onEditChore={mockOnEditChore}
-        onDeleteChore={mockOnDeleteChore}
-      />
-    );
+    renderWithProviders(<UpForGrabsPool onEditChore={mockOnEditChore} />, {
+      assignments: [poolAssignment],
+    });
 
-    // Click edit on memo note
-    const editBtn = screen.getByRole('button', { name: /edit clean microwave/i });
-    await user.click(editBtn);
+    await user.click(screen.getByRole('button', { name: /edit clean microwave/i }));
     expect(mockOnEditChore).toHaveBeenCalledWith(sampleChore);
 
-    // Click delete on memo note
-    const deleteBtn = screen.getByRole('button', { name: /delete clean microwave/i });
-    await user.click(deleteBtn);
-    expect(window.confirm).toHaveBeenCalled();
-    expect(mockOnDeleteChore).toHaveBeenCalledWith('c-1');
+    await user.click(screen.getByRole('button', { name: /delete clean microwave/i }));
+    expect(screen.getByRole('dialog', { name: /^delete chore$/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+    expect(api.deleteChore).toHaveBeenCalledWith('c-1');
   });
 });

@@ -1,8 +1,27 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApplianceDashboard } from './ApplianceDashboard';
+import { ToastProvider } from './ui';
+import { api } from '../api/client';
 import { Appliance, ApplianceStateLog } from '../types';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      listAppliances: vi.fn(),
+      updateApplianceState: vi.fn(),
+      getApplianceHistory: vi.fn(),
+      createAppliance: vi.fn(),
+      updateAppliance: vi.fn(),
+      resetAppliance: vi.fn(),
+    },
+  };
+});
 
 describe('ApplianceDashboard Component', () => {
   const mockAppliances: Appliance[] = [
@@ -16,7 +35,7 @@ describe('ApplianceDashboard Component', () => {
       state_step_2: 'running',
       state_step_3: 'needs_attention',
       timer_enabled: false,
-      state_updated_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(), // 30 mins ago
+      state_updated_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
       updated_by_member: {
         id: 'm-1',
         household_id: 'h-1',
@@ -36,7 +55,7 @@ describe('ApplianceDashboard Component', () => {
       state_step_2: 'running',
       state_step_3: 'needs_attention',
       timer_enabled: false,
-      state_updated_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), // 2 hours ago
+      state_updated_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
       updated_by_member: {
         id: 'm-2',
         household_id: 'h-1',
@@ -67,25 +86,25 @@ describe('ApplianceDashboard Component', () => {
     },
   ];
 
-  const mockOnUpdateState = vi.fn();
-  const mockOnFetchHistory = vi.fn();
-  const mockOnCreateAppliance = vi.fn();
-  const mockOnUpdateAppliance = vi.fn();
-  const mockOnResetAppliance = vi.fn();
+  const renderDashboard = (appliances: Appliance[] = mockAppliances) => {
+    vi.mocked(api.listAppliances).mockResolvedValue(appliances);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(['appliances'], appliances);
+    return render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <ApplianceDashboard />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it('renders appliance cards with status badges and actor info', () => {
-    render(
-      <ApplianceDashboard
-        appliances={mockAppliances}
-        onUpdateState={mockOnUpdateState}
-        onFetchHistory={mockOnFetchHistory}
-        onCreateAppliance={mockOnCreateAppliance}
-      />
-    );
+    renderDashboard();
 
     expect(screen.getByText('Kitchen Dishwasher')).toBeInTheDocument();
     expect(screen.getByText('Main Washing Machine')).toBeInTheDocument();
@@ -97,70 +116,55 @@ describe('ApplianceDashboard Component', () => {
 
   it('triggers 1-tap state transition when action button is clicked', async () => {
     const user = userEvent.setup();
-    mockOnUpdateState.mockResolvedValueOnce(undefined);
+    vi.mocked(api.updateApplianceState).mockResolvedValueOnce({
+      ...mockAppliances[0],
+      current_state: 'running',
+    });
 
-    render(
-      <ApplianceDashboard
-        appliances={mockAppliances}
-        onUpdateState={mockOnUpdateState}
-        onFetchHistory={mockOnFetchHistory}
-        onCreateAppliance={mockOnCreateAppliance}
-      />
-    );
+    renderDashboard();
 
-    // Dirty dishwasher -> Next state is "running" (e.g. Start Cycle)
     const startCycleBtn = screen.getByRole('button', { name: /start cycle|running/i });
     await user.click(startCycleBtn);
 
-    expect(mockOnUpdateState).toHaveBeenCalledWith('app-1', 'running');
+    expect(api.updateApplianceState).toHaveBeenCalledWith('app-1', 'running', {
+      timerDurationMinutes: undefined,
+    });
   });
 
   it('opens history modal when History button is clicked', async () => {
     const user = userEvent.setup();
-    mockOnFetchHistory.mockResolvedValueOnce(mockLogs);
+    vi.mocked(api.getApplianceHistory).mockResolvedValueOnce(mockLogs);
 
-    render(
-      <ApplianceDashboard
-        appliances={mockAppliances}
-        onUpdateState={mockOnUpdateState}
-        onFetchHistory={mockOnFetchHistory}
-        onCreateAppliance={mockOnCreateAppliance}
-      />
-    );
+    renderDashboard();
 
     const historyBtns = screen.getAllByRole('button', { name: /history/i });
     await user.click(historyBtns[0]);
 
-    expect(mockOnFetchHistory).toHaveBeenCalledWith('app-1');
+    expect(api.getApplianceHistory).toHaveBeenCalledWith('app-1');
     await waitFor(() => {
-      expect(screen.getByText(/Activity History/i)).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: /Activity History/i })).toBeInTheDocument();
       expect(screen.getByText(/empty → dirty/i)).toBeInTheDocument();
     });
   });
 
   it('opens guided add appliance modal and creates custom appliance', async () => {
     const user = userEvent.setup();
-    mockOnCreateAppliance.mockResolvedValueOnce(undefined);
+    vi.mocked(api.createAppliance).mockResolvedValueOnce({
+      ...mockAppliances[0],
+      id: 'app-3',
+      name: 'Balcony Dryer',
+    });
 
-    render(
-      <ApplianceDashboard
-        appliances={mockAppliances}
-        onUpdateState={mockOnUpdateState}
-        onFetchHistory={mockOnFetchHistory}
-        onCreateAppliance={mockOnCreateAppliance}
-      />
-    );
+    renderDashboard();
 
-    const addBtn = screen.getByRole('button', { name: /add appliance/i });
-    await user.click(addBtn);
+    await user.click(screen.getByRole('button', { name: /add appliance/i }));
 
     expect(screen.getByPlaceholderText(/appliance name/i)).toBeInTheDocument();
     await user.type(screen.getByPlaceholderText(/appliance name/i), 'Balcony Dryer');
 
-    const submitBtn = screen.getByRole('button', { name: /save appliance|create/i });
-    await user.click(submitBtn);
+    await user.click(screen.getByRole('button', { name: /save appliance|create/i }));
 
-    expect(mockOnCreateAppliance).toHaveBeenCalledWith(
+    expect(api.createAppliance).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'Balcony Dryer',
       })
@@ -169,33 +173,26 @@ describe('ApplianceDashboard Component', () => {
 
   it('opens edit modal from appliance card and updates appliance', async () => {
     const user = userEvent.setup();
-    mockOnUpdateAppliance.mockResolvedValueOnce(undefined);
+    vi.mocked(api.updateAppliance).mockResolvedValueOnce({
+      ...mockAppliances[0],
+      name: 'Modern Kitchen Dishwasher',
+    });
 
-    render(
-      <ApplianceDashboard
-        appliances={mockAppliances}
-        onUpdateState={mockOnUpdateState}
-        onFetchHistory={mockOnFetchHistory}
-        onCreateAppliance={mockOnCreateAppliance}
-        onUpdateAppliance={mockOnUpdateAppliance}
-        onResetAppliance={mockOnResetAppliance}
-      />
-    );
+    renderDashboard();
 
     const editBtns = screen.getAllByRole('button', { name: /edit appliance/i });
     await user.click(editBtns[0]);
 
-    expect(screen.getByText(/Edit Appliance/i)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Edit Appliance/i })).toBeInTheDocument();
     const nameInput = screen.getByPlaceholderText(/appliance name/i);
     expect(nameInput).toHaveValue('Kitchen Dishwasher');
 
     await user.clear(nameInput);
     await user.type(nameInput, 'Modern Kitchen Dishwasher');
 
-    const updateBtn = screen.getByRole('button', { name: /update appliance/i });
-    await user.click(updateBtn);
+    await user.click(screen.getByRole('button', { name: /update appliance/i }));
 
-    expect(mockOnUpdateAppliance).toHaveBeenCalledWith(
+    expect(api.updateAppliance).toHaveBeenCalledWith(
       'app-1',
       expect.objectContaining({
         name: 'Modern Kitchen Dishwasher',
@@ -205,28 +202,19 @@ describe('ApplianceDashboard Component', () => {
 
   it('triggers reset action on an appliance', async () => {
     const user = userEvent.setup();
-    mockOnResetAppliance.mockResolvedValueOnce(undefined);
+    vi.mocked(api.resetAppliance).mockResolvedValueOnce(mockAppliances[0]);
 
-    render(
-      <ApplianceDashboard
-        appliances={mockAppliances}
-        onUpdateState={mockOnUpdateState}
-        onFetchHistory={mockOnFetchHistory}
-        onCreateAppliance={mockOnCreateAppliance}
-        onUpdateAppliance={mockOnUpdateAppliance}
-        onResetAppliance={mockOnResetAppliance}
-      />
-    );
+    renderDashboard();
 
     const resetBtns = screen.getAllByRole('button', { name: /abort \/ reset cycle/i });
     await user.click(resetBtns[0]);
 
-    expect(mockOnResetAppliance).toHaveBeenCalledWith('app-1');
+    expect(api.resetAppliance).toHaveBeenCalledWith('app-1');
   });
 
   it('renders "Start Cycle" directly for empty appliances and "Mark Emptied" for clean dishwasher', async () => {
     const user = userEvent.setup();
-    mockOnUpdateState.mockResolvedValue(undefined);
+    vi.mocked(api.updateApplianceState).mockResolvedValue(mockAppliances[0]);
 
     const testAppliances: Appliance[] = [
       {
@@ -267,27 +255,21 @@ describe('ApplianceDashboard Component', () => {
       },
     ];
 
-    render(
-      <ApplianceDashboard
-        appliances={testAppliances}
-        onUpdateState={mockOnUpdateState}
-        onFetchHistory={mockOnFetchHistory}
-        onCreateAppliance={mockOnCreateAppliance}
-      />
-    );
+    renderDashboard(testAppliances);
 
-    // Washer and Dryer: Button should say "Start Cycle"
     const startCycleBtns = screen.getAllByRole('button', { name: /start cycle/i });
     expect(startCycleBtns.length).toBe(2);
 
-    // Click Washer "Start Cycle" -> calls onUpdateState with 'running'
     await user.click(startCycleBtns[0]);
-    expect(mockOnUpdateState).toHaveBeenCalledWith('washer-1', 'running');
+    expect(api.updateApplianceState).toHaveBeenCalledWith('washer-1', 'running', {
+      timerDurationMinutes: undefined,
+    });
 
-    // Dishwasher in needs_attention: Button should say "Mark Emptied" and transition to 'dirty'
     const markEmptiedBtn = screen.getByRole('button', { name: /mark emptied/i });
     await user.click(markEmptiedBtn);
-    expect(mockOnUpdateState).toHaveBeenCalledWith('dw-1', 'dirty');
+    expect(api.updateApplianceState).toHaveBeenCalledWith('dw-1', 'dirty', {
+      timerDurationMinutes: undefined,
+    });
   });
 
   it('shows "Former Member" for deleted actors on manual/reset/config_reset logs and "System" for non-manual logs', async () => {
@@ -344,16 +326,9 @@ describe('ApplianceDashboard Component', () => {
         created_at: new Date(Date.now() - 50 * 60 * 1000).toISOString(),
       },
     ];
-    mockOnFetchHistory.mockResolvedValueOnce(deletedActorLogs);
+    vi.mocked(api.getApplianceHistory).mockResolvedValueOnce(deletedActorLogs);
 
-    render(
-      <ApplianceDashboard
-        appliances={mockAppliances}
-        onUpdateState={mockOnUpdateState}
-        onFetchHistory={mockOnFetchHistory}
-        onCreateAppliance={mockOnCreateAppliance}
-      />
-    );
+    renderDashboard();
 
     const historyBtns = screen.getAllByRole('button', { name: /history/i });
     await user.click(historyBtns[0]);

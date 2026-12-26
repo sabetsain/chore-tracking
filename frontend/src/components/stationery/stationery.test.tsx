@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
-  RubberStampBadge,
   StatusStamp,
   IdentitySticker,
   PaperCard,
@@ -12,49 +11,6 @@ import {
 } from './index';
 
 describe('Stationery Primitives', () => {
-  describe('RubberStampBadge', () => {
-    it('renders with state clean and accessible status role', () => {
-      render(<RubberStampBadge status="clean" />);
-      const badge = screen.getByRole('status');
-      expect(badge).toBeInTheDocument();
-      expect(badge).toHaveTextContent('CLEAN & READY');
-      expect(badge).toHaveAttribute('aria-label', 'Status: CLEAN & READY');
-    });
-
-    it('renders with state dirty, running, needs_attention, and clean_needs_emptying', () => {
-      const { rerender } = render(<RubberStampBadge status="dirty" />);
-      expect(screen.getByRole('status')).toHaveTextContent('DIRTY / LOAD');
-
-      rerender(<RubberStampBadge status="running" />);
-      expect(screen.getByRole('status')).toHaveTextContent('CYCLE IN PROGRESS');
-
-      rerender(<RubberStampBadge status="needs_attention" />);
-      expect(screen.getByRole('status')).toHaveTextContent('NEEDS EMPTYING');
-
-      rerender(<RubberStampBadge status="clean_needs_emptying" />);
-      expect(screen.getByRole('status')).toHaveTextContent('NEEDS EMPTYING');
-
-      rerender(<RubberStampBadge status="empty" />);
-      expect(screen.getByRole('status')).toHaveTextContent('READY TO RUN!');
-    });
-
-    it('renders with custom label, sublabel, and rotation', () => {
-      render(
-        <RubberStampBadge
-          status="clean"
-          label="ALL CLEAN"
-          sublabel="DONE BY ALEX"
-          rotation={4.5}
-        />
-      );
-      const badge = screen.getByRole('status');
-      expect(badge).toHaveTextContent('ALL CLEAN');
-      expect(badge).toHaveTextContent('DONE BY ALEX');
-      expect(badge).toHaveAttribute('aria-label', 'Status: ALL CLEAN - DONE BY ALEX');
-      expect(badge.style.transform).toContain('rotate(4.5deg)');
-    });
-  });
-
   describe('PaperCard', () => {
     it('renders children and applies base styles', () => {
       render(

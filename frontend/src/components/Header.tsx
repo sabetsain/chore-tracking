@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   Home,
   Copy,
@@ -13,8 +12,8 @@ import {
 } from 'lucide-react';
 import { Household, Member } from '../types';
 import { NotebookTab } from './stationery/NotebookTab';
-import { soundEffects } from '../utils/soundEffects';
-import { soundEngine } from '../utils/soundEngine';
+import { useAudio } from '../context/AudioContext';
+import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 
 export type NavTab = 'appliances' | 'chores' | 'settings';
 
@@ -26,42 +25,24 @@ interface HeaderProps {
 }
 
 export function Header({ household, member, activeTab, onTabChange }: HeaderProps) {
-  const [copied, setCopied] = useState(false);
-  const [isMuted, setIsMuted] = useState<boolean>(() => soundEffects.getMuted());
-
-  const handleToggleMute = () => {
-    const nextMuted = soundEffects.toggleMuted();
-    soundEngine.setEnabled(!nextMuted);
-    setIsMuted(nextMuted);
-  };
-
-  const handleCopyInvite = async () => {
-    try {
-      await navigator.clipboard.writeText(household.invite_code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // ignore
-    }
-  };
+  const { copied, copy } = useCopyToClipboard(2000);
+  const { enabled: audioEnabled, toggle: toggleAudio } = useAudio();
+  const isMuted = !audioEnabled;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const tabs: NavTab[] = ['appliances', 'chores', 'settings'];
     const currentIndex = tabs.indexOf(activeTab);
     if (e.key === 'ArrowRight') {
       e.preventDefault();
-      const nextTab = tabs[(currentIndex + 1) % tabs.length];
-      onTabChange(nextTab);
+      onTabChange(tabs[(currentIndex + 1) % tabs.length]);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      const prevTab = tabs[(currentIndex - 1 + tabs.length) % tabs.length];
-      onTabChange(prevTab);
+      onTabChange(tabs[(currentIndex - 1 + tabs.length) % tabs.length]);
     }
   };
 
   return (
     <header className="w-full z-30">
-      {/* Header Container */}
       <div className="bg-canvas-card dark:bg-canvas-card rounded-2xl border border-border-stone dark:border-[#252D37] px-5 py-4 sm:px-7 sm:py-5 shadow-sm flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           {/* Household Branding & Title */}
@@ -77,7 +58,7 @@ export function Header({ household, member, activeTab, onTabChange }: HeaderProp
                 <span className="text-xs opacity-75 font-medium">Invite Code:</span>
                 <button
                   type="button"
-                  onClick={handleCopyInvite}
+                  onClick={() => void copy(household.invite_code)}
                   className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-stone-100 dark:bg-[#222D42] hover:bg-stone-200/70 dark:hover:bg-[#2C3952] text-ink-navy dark:text-slate-200 font-mono text-xs font-semibold border border-stone-200/80 dark:border-slate-700 shadow-paper-sm transition-all active:scale-95"
                   title="Click to copy invite code"
                   aria-label={`Invite code ${household.invite_code}`}
@@ -100,10 +81,9 @@ export function Header({ household, member, activeTab, onTabChange }: HeaderProp
 
           {/* Controls: Audio Mute Toggle, Member Badge & Away Mode Pill */}
           <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-center">
-            {/* Audio Feedback Mute/Unmute Toggle */}
             <button
               type="button"
-              onClick={handleToggleMute}
+              onClick={toggleAudio}
               className="p-2 rounded-lg bg-stone-100 dark:bg-[#222D42] border border-stone-200/80 dark:border-slate-700 text-ink-navy dark:text-slate-200 hover:bg-stone-200/70 dark:hover:bg-slate-700 shadow-paper-sm transition-all active:scale-95 flex items-center justify-center"
               title={isMuted ? 'Unmute audio feedback' : 'Mute audio feedback'}
               aria-label={isMuted ? 'Unmute audio feedback' : 'Mute audio feedback'}

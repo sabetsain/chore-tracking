@@ -160,7 +160,6 @@ describe('App Integration', () => {
     vi.mocked(api.listAppliances).mockResolvedValue(mockAppliances);
     vi.mocked(api.listAssignments).mockResolvedValue(mockAssignments);
     vi.mocked(api.listUpForGrabs).mockResolvedValue([]);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     const user = userEvent.setup();
     render(<App />);
@@ -175,6 +174,7 @@ describe('App Integration', () => {
     });
 
     await user.click(screen.getByRole('button', { name: /regenerate code/i }));
+    await user.click(screen.getByRole('button', { name: /^regenerate$/i }));
 
     await waitFor(() => {
       expect(screen.getAllByText('NEW789').length).toBeGreaterThanOrEqual(2);

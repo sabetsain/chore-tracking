@@ -3,16 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ApplianceCard } from './ApplianceCard';
 import { Appliance } from '../types';
-import { soundEffects } from '../utils/soundEffects';
-
-vi.mock('../utils/soundEffects', () => ({
-  soundEffects: {
-    playWoodClick: vi.fn(),
-    getMuted: vi.fn().mockReturnValue(false),
-    setMuted: vi.fn(),
-    toggleMuted: vi.fn(),
-  },
-}));
+import { audioService } from '../utils/audioService';
 
 describe('ApplianceCard Component', () => {
   const mockOnUpdateState = vi.fn();
@@ -124,7 +115,6 @@ describe('ApplianceCard Component', () => {
     await user.click(actionBtn);
 
     expect(mockOnUpdateState).toHaveBeenCalledWith('app-washer-1', 'running');
-    expect(soundEffects.playWoodClick).toHaveBeenCalled();
   });
 
   it('opens duration picker dialog when starting cycle with timer_enabled=true', async () => {
@@ -143,14 +133,12 @@ describe('ApplianceCard Component', () => {
     const startBtn = screen.getByRole('button', { name: /start cycle/i });
     await user.click(startBtn);
 
-    // Duration picker dialog should appear
-    expect(screen.getByText(/Set Cycle Duration/i)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Set Cycle Duration/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15m' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '30m' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '45m' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '60m' })).toBeInTheDocument();
 
-    // Select 30m preset and click Start Cycle inside dialog
     const chip30 = screen.getByRole('button', { name: '30m' });
     await user.click(chip30);
 
@@ -158,7 +146,6 @@ describe('ApplianceCard Component', () => {
     await user.click(dialogStartBtn);
 
     expect(mockOnUpdateState).toHaveBeenCalledWith('app-washer-1', 'running', 30);
-    expect(soundEffects.playWoodClick).toHaveBeenCalled();
   });
 
   it('accepts custom duration input in duration picker', async () => {
@@ -189,7 +176,7 @@ describe('ApplianceCard Component', () => {
     const runningAppliance: Appliance = {
       ...baseAppliance,
       current_state: 'running',
-      timer_ends_at: new Date(Date.now() + 20 * 60 * 1000).toISOString(), // 20m remaining
+      timer_ends_at: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
     };
 
     render(
@@ -209,10 +196,11 @@ describe('ApplianceCard Component', () => {
 
   it('shows AWAITING CONFIRMATION badge and enables confirmation button when timer finishes', async () => {
     const user = userEvent.setup();
+    const clickSpy = vi.spyOn(audioService, 'playClick').mockImplementation(() => {});
     const finishedAppliance: Appliance = {
       ...baseAppliance,
       current_state: 'running',
-      timer_ends_at: new Date(Date.now() - 60 * 1000).toISOString(), // Finished 1 min ago
+      timer_ends_at: new Date(Date.now() - 60 * 1000).toISOString(),
     };
 
     render(
@@ -223,17 +211,16 @@ describe('ApplianceCard Component', () => {
       />
     );
 
-    // Should render AWAITING CONFIRMATION
     expect(screen.getByText('AWAITING CONFIRMATION')).toBeInTheDocument();
     expect(screen.getByText(/Timer complete \(00:00\) — Confirmation needed/i)).toBeInTheDocument();
-    expect(soundEffects.playWoodClick).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalled();
 
-    // Confirm button should be enabled
     const confirmBtn = screen.getByRole('button', { name: /confirm & mark done/i });
     expect(confirmBtn).not.toBeDisabled();
 
     await user.click(confirmBtn);
     expect(mockOnUpdateState).toHaveBeenCalledWith('app-washer-1', 'needs_attention');
+    clickSpy.mockRestore();
   });
 
   it('triggers Abort / Reset Cycle action', async () => {

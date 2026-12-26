@@ -3,8 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ChoreCard } from './ChoreCard';
 import { ChoreAssignment, Member } from '../types';
-import { soundEffects } from '../utils/soundEffects';
-import { soundEngine } from '../utils/soundEngine';
 
 describe('ChoreCard Component', () => {
   const currentMember: Member = {
@@ -99,9 +97,8 @@ describe('ChoreCard Component', () => {
       expect(screen.getByText('Weekly check-off')).toBeInTheDocument();
     });
 
-    it('handles Mark Done click, triggers sound, confetti, and onComplete', async () => {
+    it('handles Mark Done click and calls onComplete', async () => {
       const user = userEvent.setup();
-      const woodClickSpy = vi.spyOn(soundEffects, 'playWoodClick');
       mockOnComplete.mockResolvedValueOnce(undefined);
 
       render(
@@ -119,7 +116,6 @@ describe('ChoreCard Component', () => {
 
       await user.click(markDoneBtn);
 
-      expect(woodClickSpy).toHaveBeenCalled();
       expect(mockOnComplete).toHaveBeenCalledWith('asg-1');
     });
 
@@ -264,10 +260,8 @@ describe('ChoreCard Component', () => {
       expect(mockOnReassign).toHaveBeenCalledWith('asg-1', 'm-2');
     });
 
-    it('handles edit and delete actions with confirmation prompt and sound', async () => {
+    it('handles edit and delete actions via ConfirmDialog', async () => {
       const user = userEvent.setup();
-      const eraserSpy = vi.spyOn(soundEngine, 'playEraserSound');
-      vi.spyOn(window, 'confirm').mockReturnValue(true);
       mockOnDelete.mockResolvedValueOnce(undefined);
 
       render(
@@ -286,8 +280,8 @@ describe('ChoreCard Component', () => {
 
       const deleteBtn = screen.getByRole('button', { name: /delete deep clean bathroom/i });
       await user.click(deleteBtn);
-      expect(window.confirm).toHaveBeenCalled();
-      expect(eraserSpy).toHaveBeenCalled();
+      expect(screen.getByRole('dialog', { name: /^delete chore$/i })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /^delete$/i }));
       expect(mockOnDelete).toHaveBeenCalledWith('ch-1');
     });
   });
@@ -326,7 +320,7 @@ describe('ChoreCard Component', () => {
 
     it('supports edit and delete buttons on roommate cards', async () => {
       const user = userEvent.setup();
-      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      mockOnDelete.mockResolvedValueOnce(undefined);
 
       render(
         <ChoreCard
@@ -344,6 +338,7 @@ describe('ChoreCard Component', () => {
 
       const deleteBtn = screen.getByRole('button', { name: /delete deep clean bathroom/i });
       await user.click(deleteBtn);
+      await user.click(screen.getByRole('button', { name: /^delete$/i }));
       expect(mockOnDelete).toHaveBeenCalledWith('ch-1');
     });
   });
@@ -370,8 +365,6 @@ describe('ChoreCard Component', () => {
 
     it('renders pool chore with Unassigned badge and Claim button', async () => {
       const user = userEvent.setup();
-      const woodClickSpy = vi.spyOn(soundEffects, 'playWoodClick');
-      const tapePeelSpy = vi.spyOn(soundEngine, 'playTapePeelSound');
       mockOnClaim.mockResolvedValueOnce(undefined);
 
       render(
@@ -392,8 +385,6 @@ describe('ChoreCard Component', () => {
 
       await user.click(claimBtn);
 
-      expect(woodClickSpy).toHaveBeenCalled();
-      expect(tapePeelSpy).toHaveBeenCalled();
       expect(mockOnClaim).toHaveBeenCalledWith('asg-pool-1');
     });
 

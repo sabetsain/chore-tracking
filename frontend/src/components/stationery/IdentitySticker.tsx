@@ -24,30 +24,33 @@ const VARIANT_CLASSES: Record<IdentityStickerVariant, string> = {
 };
 
 const VARIANTS: IdentityStickerVariant[] = ['slate', 'sage', 'teal', 'stone', 'charcoal'];
+const DEFAULT_GLYPHS = ['🌿', '☕', '🍋', '🪴', '🧺', '✨', '🏡', '🍵', '🌻', '🧼'];
+
+function hashString(key: string): number {
+  let hash = 5381;
+  for (let i = 0; i < key.length; i++) {
+    hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash);
+}
 
 function getDeterministicVariant(key: string): IdentityStickerVariant {
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash << 5) - hash + key.charCodeAt(i);
-    hash |= 0;
-  }
-  const idx = Math.abs(hash) % VARIANTS.length;
-  return VARIANTS[idx];
+  return VARIANTS[hashString(key) % VARIANTS.length];
 }
 
 function getDeterministicTilt(key: string): number {
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash << 5) - hash + key.charCodeAt(i);
-    hash |= 0;
-  }
-  const fraction = Math.abs(hash % 37) / 36; // 0.0 to 1.0
+  const fraction = (hashString(key) % 37) / 36; // 0.0 to 1.0
   // Map to [-1.8, 1.8] degrees to guarantee strictly within [-2.0, 2.0]
   return Math.round((-1.8 + fraction * 3.6) * 10) / 10;
 }
 
+export function getDeterministicGlyph(name?: string): string {
+  if (!name) return '🌿';
+  return DEFAULT_GLYPHS[hashString(name) % DEFAULT_GLYPHS.length];
+}
+
 export const IdentitySticker: React.FC<IdentityStickerProps> = ({
-  glyph = '🌿',
+  glyph,
   name,
   showLabel = false,
   rotation,
@@ -58,15 +61,18 @@ export const IdentitySticker: React.FC<IdentityStickerProps> = ({
   style,
   ...rest
 }) => {
+  const resolvedGlyph = useMemo(() => glyph ?? getDeterministicGlyph(name), [glyph, name]);
+  const hashKey = name || resolvedGlyph;
+
   const angle = useMemo(() => {
     if (typeof rotation === 'number') return rotation;
-    return getDeterministicTilt(name || glyph);
-  }, [rotation, name, glyph]);
+    return getDeterministicTilt(hashKey);
+  }, [rotation, hashKey]);
 
   const activeVariant = useMemo(() => {
     if (variant) return variant;
-    return getDeterministicVariant(name || glyph);
-  }, [variant, name, glyph]);
+    return getDeterministicVariant(hashKey);
+  }, [variant, hashKey]);
 
   const sizeClasses = {
     sm: 'w-7 h-7 text-sm',
@@ -74,8 +80,10 @@ export const IdentitySticker: React.FC<IdentityStickerProps> = ({
     lg: 'w-11 h-11 text-xl',
   }[size];
 
-  const ariaLabel = (rest as any)['aria-label'] || (name ? `${name}'s sticker` : `Sticker: ${glyph}`);
-  const tooltipText = title || name || glyph;
+  const ariaLabel =
+    (rest as Record<string, unknown>)['aria-label'] as string ||
+    (name ? `${name}'s sticker` : `Sticker: ${resolvedGlyph}`);
+  const tooltipText = title || name || resolvedGlyph;
 
   return (
     <span className="inline-flex items-center gap-1.5 align-middle select-none">
@@ -98,7 +106,7 @@ export const IdentitySticker: React.FC<IdentityStickerProps> = ({
         {...rest}
       >
         <span className="leading-none select-none filter contrast-105" aria-hidden="true">
-          {glyph}
+          {resolvedGlyph}
         </span>
       </motion.span>
       {showLabel && name && (

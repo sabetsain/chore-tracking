@@ -4,15 +4,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AddApplianceModal } from './AddApplianceModal';
 import { Appliance } from '../types';
 
-vi.mock('../utils/soundEffects', () => ({
-  soundEffects: {
-    playWoodClick: vi.fn(),
-    getMuted: vi.fn().mockReturnValue(false),
-    setMuted: vi.fn(),
-    toggleMuted: vi.fn(),
-  },
-}));
-
 describe('AddApplianceModal (Iteration 1 lockstep checks)', () => {
   const mockOnClose = vi.fn();
   const mockOnSave = vi.fn();

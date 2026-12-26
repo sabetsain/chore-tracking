@@ -19,7 +19,6 @@ export interface ApplianceDomain {
   createAppliance: (data: ApplianceCreate) => Promise<void>;
   updateAppliance: (id: string, data: ApplianceUpdate) => Promise<void>;
   resetAppliance: (id: string) => Promise<void>;
-  fetchHistory: (id: string) => Promise<ApplianceStateLog[]>;
   pendingAttentionCount: number;
 }
 
@@ -124,7 +123,6 @@ export function useAppliances(): ApplianceDomain {
       trackPending(id, async () => {
         await resetApplianceMutation.mutateAsync(id);
       }),
-    fetchHistory: (id: string) => api.getApplianceHistory(id),
     pendingAttentionCount,
   };
 }

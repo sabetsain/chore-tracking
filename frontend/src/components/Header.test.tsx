@@ -2,6 +2,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Header } from './Header';
+import { AudioProvider } from '../context/AudioContext';
+import { audioService } from '../utils/audioService';
 import { Member, Household } from '../types';
 
 describe('Header Component', () => {
@@ -29,20 +31,26 @@ describe('Header Component', () => {
     status: 'away',
   };
 
+  const renderHeader = (props: React.ComponentProps<typeof Header>) =>
+    render(
+      <AudioProvider>
+        <Header {...props} />
+      </AudioProvider>
+    );
+
   beforeEach(() => {
     vi.restoreAllMocks();
+    localStorage.clear();
+    audioService.setEnabled(false);
   });
 
   it('renders household name, member nickname, and navigation tabs', () => {
-    const onTabChange = vi.fn();
-    render(
-      <Header
-        household={mockHousehold}
-        member={mockActiveMember}
-        activeTab="appliances"
-        onTabChange={onTabChange}
-      />
-    );
+    renderHeader({
+      household: mockHousehold,
+      member: mockActiveMember,
+      activeTab: 'appliances',
+      onTabChange: vi.fn(),
+    });
 
     expect(screen.getByText('Sunset Villa')).toBeInTheDocument();
     expect(screen.getByText('Alex')).toBeInTheDocument();
@@ -53,14 +61,12 @@ describe('Header Component', () => {
   });
 
   it('displays away indicator when member status is away', () => {
-    render(
-      <Header
-        household={mockHousehold}
-        member={mockAwayMember}
-        activeTab="chores"
-        onTabChange={vi.fn()}
-      />
-    );
+    renderHeader({
+      household: mockHousehold,
+      member: mockAwayMember,
+      activeTab: 'chores',
+      onTabChange: vi.fn(),
+    });
 
     expect(screen.getByText('Sam')).toBeInTheDocument();
     expect(screen.getByText(/away/i)).toBeInTheDocument();
@@ -69,14 +75,12 @@ describe('Header Component', () => {
   it('calls onTabChange when navigation tabs are clicked', async () => {
     const user = userEvent.setup();
     const onTabChange = vi.fn();
-    render(
-      <Header
-        household={mockHousehold}
-        member={mockActiveMember}
-        activeTab="appliances"
-        onTabChange={onTabChange}
-      />
-    );
+    renderHeader({
+      household: mockHousehold,
+      member: mockActiveMember,
+      activeTab: 'appliances',
+      onTabChange,
+    });
 
     await user.click(screen.getByRole('tab', { name: /chores/i }));
     expect(onTabChange).toHaveBeenCalledWith('chores');
@@ -94,14 +98,12 @@ describe('Header Component', () => {
       writable: true,
     });
 
-    render(
-      <Header
-        household={mockHousehold}
-        member={mockActiveMember}
-        activeTab="appliances"
-        onTabChange={vi.fn()}
-      />
-    );
+    renderHeader({
+      household: mockHousehold,
+      member: mockActiveMember,
+      activeTab: 'appliances',
+      onTabChange: vi.fn(),
+    });
 
     const inviteBtn = screen.getByRole('button', { name: /ABC123|invite/i });
     await user.click(inviteBtn);
@@ -112,46 +114,35 @@ describe('Header Component', () => {
     });
   });
 
-  it('renders audio mute toggle button and toggles sound mute state on click', async () => {
+  it('renders audio mute toggle button and toggles unified audioService on click', async () => {
     const user = userEvent.setup();
-    const { soundEffects } = await import('../utils/soundEffects');
-    const { soundEngine } = await import('../utils/soundEngine');
-    vi.spyOn(soundEffects, 'getMuted').mockReturnValue(false);
-    const toggleSpy = vi.spyOn(soundEffects, 'toggleMuted').mockReturnValue(true);
-    const soundEngineSpy = vi.spyOn(soundEngine, 'setEnabled');
+    audioService.setEnabled(true);
 
-    render(
-      <Header
-        household={mockHousehold}
-        member={mockActiveMember}
-        activeTab="appliances"
-        onTabChange={vi.fn()}
-      />
-    );
+    renderHeader({
+      household: mockHousehold,
+      member: mockActiveMember,
+      activeTab: 'appliances',
+      onTabChange: vi.fn(),
+    });
 
-    const muteBtn = screen.getByRole('button', { name: /mute audio feedback/i });
+    const muteBtn = screen.getByRole('button', { name: /^mute audio feedback$/i });
     expect(muteBtn).toBeInTheDocument();
 
     await user.click(muteBtn);
 
-    expect(toggleSpy).toHaveBeenCalled();
-    expect(soundEngineSpy).toHaveBeenCalledWith(false);
+    expect(audioService.isEnabled()).toBe(false);
     expect(screen.getByRole('button', { name: /unmute audio feedback/i })).toBeInTheDocument();
   });
 
   it('does not render SpiralSpine component', () => {
-    const { container } = render(
-      <Header
-        household={mockHousehold}
-        member={mockActiveMember}
-        activeTab="appliances"
-        onTabChange={vi.fn()}
-      />
-    );
+    const { container } = renderHeader({
+      household: mockHousehold,
+      member: mockActiveMember,
+      activeTab: 'appliances',
+      onTabChange: vi.fn(),
+    });
 
-    // No spiral coils or spiral spines
     expect(container.querySelector('[aria-label="Spiral binding"]')).toBeNull();
     expect(container.querySelector('svg[data-testid="spiral-loop"]')).toBeNull();
   });
 });
-

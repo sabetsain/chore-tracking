@@ -1,9 +1,39 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { UpForGrabsPool } from './UpForGrabsPool';
 import { ChoreSwapModal } from './ChoreSwapModal';
+import { ToastProvider } from './ui';
+import { api } from '../api/client';
 import { ChoreAssignment, Member } from '../types';
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({
+    member: {
+      id: 'm-1',
+      household_id: 'h-1',
+      nickname: 'Alex',
+      role: 'admin',
+      status: 'active',
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    refreshMe: vi.fn().mockResolvedValue(undefined),
+  }),
+}));
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      listAssignments: vi.fn(),
+      claimChore: vi.fn(),
+      deleteChore: vi.fn(),
+    },
+  };
+});
 
 describe('UpForGrabsPool & ChoreSwapModal Components', () => {
   const currentMember: Member = {
@@ -83,7 +113,6 @@ describe('UpForGrabsPool & ChoreSwapModal Components', () => {
     },
   ];
 
-  const mockOnClaim = vi.fn();
   const mockOnSwap = vi.fn();
   const mockOnCloseModal = vi.fn();
 
@@ -93,15 +122,22 @@ describe('UpForGrabsPool & ChoreSwapModal Components', () => {
 
   it('renders up-for-grabs chores and triggers claim action', async () => {
     const user = userEvent.setup();
-    const { soundEffects } = await import('../utils/soundEffects');
-    const woodClickSpy = vi.spyOn(soundEffects, 'playWoodClick');
-    mockOnClaim.mockResolvedValueOnce(undefined);
+    vi.mocked(api.listAssignments).mockResolvedValue(mockUpForGrabs);
+    vi.mocked(api.claimChore).mockResolvedValueOnce({
+      ...mockUpForGrabs[0],
+      member_id: 'm-1',
+      member: currentMember,
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(['chores', 'assignments'], mockUpForGrabs);
 
     render(
-      <UpForGrabsPool
-        chores={mockUpForGrabs}
-        onClaimChore={mockOnClaim}
-      />
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <UpForGrabsPool />
+        </ToastProvider>
+      </QueryClientProvider>
     );
 
     expect(screen.getByText('Mow the Lawn')).toBeInTheDocument();
@@ -111,8 +147,7 @@ describe('UpForGrabsPool & ChoreSwapModal Components', () => {
     const claimButtons = screen.getAllByRole('button', { name: /claim chore|claim/i });
     await user.click(claimButtons[0]);
 
-    expect(mockOnClaim).toHaveBeenCalledWith('a-open-1');
-    expect(woodClickSpy).toHaveBeenCalled();
+    expect(api.claimChore).toHaveBeenCalledWith('a-open-1');
   });
 
   it('submits chore swap in ChoreSwapModal', async () => {
@@ -153,7 +188,7 @@ describe('UpForGrabsPool & ChoreSwapModal Components', () => {
       />
     );
 
-    expect(screen.getByText(/Swap Chore Assignment/i)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Swap Chore Assignment/i })).toBeInTheDocument();
     expect(screen.getByText(/Deep Clean Bathroom/i)).toBeInTheDocument();
     expect(screen.getByText(/Water Balcony Plants/i)).toBeInTheDocument();
 

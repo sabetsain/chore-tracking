@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Home,
   User,
+  Users,
   RefreshCw,
   LogOut,
   Moon,
@@ -9,7 +10,6 @@ import {
   Clock,
   Check,
   Copy,
-  AlertCircle,
   Bell,
   BellOff,
   BellRing,
@@ -17,14 +17,21 @@ import {
   VolumeX,
   Share2,
   Monitor,
+  Trash2,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Household, Member } from '../types';
+import { api } from '../api/client';
 import { PaperCard } from './stationery/PaperCard';
-import { soundEngine } from '../utils/soundEngine';
-import { soundEffects } from '../utils/soundEffects';
+import { IdentitySticker } from './stationery/IdentitySticker';
+import { ConfirmDialog, ErrorBanner, useToast } from './ui';
+import { useAudio } from '../context/AudioContext';
+import { useTheme } from '../context/ThemeContext';
+import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { useMembers } from '../hooks/useMembers';
 
-interface SettingsViewProps {
+export interface SettingsViewProps {
   household: Household;
   member: Member;
   onRegenerateCode: () => Promise<string>;
@@ -34,7 +41,7 @@ interface SettingsViewProps {
   pushSupported?: boolean;
   pushLoading?: boolean;
   pushError?: string | null;
-  onTogglePush?: () => Promise<any>;
+  onTogglePush?: () => Promise<unknown>;
 }
 
 export function SettingsView({
@@ -50,61 +57,72 @@ export function SettingsView({
   onTogglePush,
 }: SettingsViewProps) {
   const [regenerating, setRegenerating] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [confirmRegenOpen, setConfirmRegenOpen] = useState(false);
+  const [memberToRemove, setMemberToRemove] = useState<Member | null>(null);
+  const [removingMember, setRemovingMember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [togglingAway, setTogglingAway] = useState(false);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEngine.getEnabled());
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    if (typeof document !== 'undefined') {
-      return document.documentElement.classList.contains('dark');
-    }
-    return false;
-  });
 
+  const queryClient = useQueryClient();
+  const { members } = useMembers();
+  const { enabled: soundEnabled, toggle: toggleAudio, playStamp } = useAudio();
+  const { isDark, toggleTheme } = useTheme();
+  const { copied, copy } = useCopyToClipboard(2000);
+  const { showToast } = useToast();
   const wakeLock = useWakeLock();
+
   const isAdmin = member.role === 'admin';
   const isAway = member.status === 'away';
   const inviteCode = household.invite_code;
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(inviteCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // ignore
-    }
-  };
+  const adminCount = members.filter((m) => m.role === 'admin').length;
 
   const handleShare = async () => {
     const shareData = {
-      title: `Join ${household.name} on Household Logbook`,
-      text: `Join our household on Household Logbook using invite code: ${inviteCode}`,
+      title: `Join ${household.name} on Household Coordination`,
+      text: `Join our household using invite code: ${inviteCode}`,
       url: typeof window !== 'undefined' ? window.location.origin : '',
     };
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share(shareData);
       } catch {
-        // Fallback or user cancelled
+        // User cancelled or fallback
       }
     } else {
-      handleCopy();
+      await copy(inviteCode);
     }
   };
 
-  const handleRegenerate = async () => {
-    if (!window.confirm('Are you sure you want to regenerate the invite code? The old code will stop working.')) {
-      return;
-    }
+  const handleConfirmRegenerate = async () => {
     setRegenerating(true);
     setError(null);
     try {
       await onRegenerateCode();
-    } catch (err: any) {
-      setError(err.message || 'Failed to regenerate invite code');
+      setConfirmRegenOpen(false);
+      showToast('Invite code regenerated', 'success');
+    } catch (err: unknown) {
+      setConfirmRegenOpen(false);
+      setError(err instanceof Error ? err.message : 'Failed to regenerate invite code');
     } finally {
       setRegenerating(false);
+    }
+  };
+
+  const handleConfirmRemoveMember = async () => {
+    if (!memberToRemove) return;
+    setRemovingMember(true);
+    setError(null);
+    try {
+      await api.deleteMember(memberToRemove.id);
+      queryClient.invalidateQueries({ queryKey: ['members'] });
+      queryClient.invalidateQueries({ queryKey: ['chores'] });
+      showToast(`Removed ${memberToRemove.nickname} from household`, 'success');
+      setMemberToRemove(null);
+    } catch (err: unknown) {
+      setMemberToRemove(null);
+      setError(err instanceof Error ? err.message : 'Failed to remove member');
+    } finally {
+      setRemovingMember(false);
     }
   };
 
@@ -112,47 +130,36 @@ export function SettingsView({
     setTogglingAway(true);
     try {
       await onToggleAway(isAway ? 'active' : 'away');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to update away mode', 'error');
     } finally {
       setTogglingAway(false);
     }
   };
 
-  const toggleSound = () => {
-    const next = !soundEnabled;
-    soundEngine.setEnabled(next);
-    soundEffects.setMuted(!next);
-    setSoundEnabled(next);
+  const handleToggleSound = () => {
+    const next = toggleAudio();
     if (next) {
-      soundEngine.playStampSound();
-    }
-  };
-
-  const toggleDeskLamp = () => {
-    if (typeof document !== 'undefined') {
-      const next = document.documentElement.classList.toggle('dark');
-      setIsDark(next);
+      playStamp();
     }
   };
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
       <div className="pb-2 border-b border-stone-200/80 dark:border-slate-700/80">
-        <h2 className="text-2xl sm:text-3xl font-serif font-bold text-ink-navy dark:text-slate-100">Household Settings</h2>
+        <h2 className="text-2xl sm:text-3xl font-sans font-bold text-ink-navy dark:text-slate-100">
+          Household Settings
+        </h2>
         <p className="text-xs text-ink-graphite dark:text-slate-400 font-sans mt-0.5">
-          Manage your room, invite codes, desk lighting, sound effects, and roommate preferences.
+          Manage your household, invite codes, roommates, theme, and notification preferences.
         </p>
       </div>
 
-      {error && (
-        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-stamp-dirty dark:text-red-300 text-xs flex items-center gap-2 font-sans font-medium">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ErrorBanner message={error} />
 
-      {/* Household Info Ledger Card */}
+      {/* Household Info Card */}
       <PaperCard variant="card" className="p-5 shadow-paper-sm space-y-4 border border-stone-200/80 dark:border-slate-700/80">
-        <h3 className="text-xl font-serif font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
+        <h3 className="text-xl font-sans font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
           <Home className="w-4 h-4 text-accent-slate dark:text-slate-300" />
           <span>Household Info</span>
         </h3>
@@ -160,12 +167,12 @@ export function SettingsView({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-sans">
           <div className="p-3 bg-paper-sheet dark:bg-[#1A2234] rounded-lg border border-stone-200/80 dark:border-slate-700 shadow-paper-sm">
             <span className="text-ink-muted dark:text-slate-400 block mb-1 font-mono text-[11px]">House Name</span>
-            <span className="font-serif font-bold text-ink-navy dark:text-slate-100 text-lg">{household.name}</span>
+            <span className="font-sans font-bold text-ink-navy dark:text-slate-100 text-lg">{household.name}</span>
           </div>
 
           <div className="p-3 bg-paper-sheet dark:bg-[#1A2234] rounded-lg border border-stone-200/80 dark:border-slate-700 shadow-paper-sm">
             <span className="text-ink-muted dark:text-slate-400 block mb-1 font-mono text-[11px]">Timezone</span>
-            <span className="font-serif font-bold text-ink-navy dark:text-slate-100 text-lg flex items-center gap-1.5">
+            <span className="font-sans font-bold text-ink-navy dark:text-slate-100 text-lg flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 opacity-70" />
               {household.timezone}
             </span>
@@ -189,7 +196,7 @@ export function SettingsView({
               </span>
               <button
                 type="button"
-                onClick={handleCopy}
+                onClick={() => void copy(inviteCode)}
                 className="p-2 rounded-lg bg-paper-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 hover:bg-stone-100 dark:hover:bg-slate-700 text-ink-navy dark:text-slate-200 transition shadow-paper-sm active:scale-95"
                 title="Copy Invite Code"
                 aria-label="Copy Invite Code"
@@ -214,7 +221,7 @@ export function SettingsView({
               <button
                 type="button"
                 disabled={regenerating}
-                onClick={handleRegenerate}
+                onClick={() => setConfirmRegenOpen(true)}
                 className="inline-flex items-center gap-1.5 text-xs text-accent-slate dark:text-slate-300 hover:underline font-sans font-bold disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${regenerating ? 'animate-spin' : ''}`} />
@@ -225,9 +232,82 @@ export function SettingsView({
         </div>
       </PaperCard>
 
+      {/* Household Members Card */}
+      <PaperCard variant="card" className="p-5 shadow-paper-sm space-y-4 border border-stone-200/80 dark:border-slate-700/80">
+        <h3 className="text-xl font-sans font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
+          <Users className="w-4 h-4 text-accent-slate dark:text-slate-300" />
+          <span>Household Members ({members.length})</span>
+        </h3>
+
+        {members.length === 0 ? (
+          <p className="text-xs font-sans text-ink-muted dark:text-slate-400">
+            No household members loaded.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {members.map((m) => {
+              const isSelf = m.id === member.id;
+              const isLastAdmin = m.role === 'admin' && adminCount <= 1;
+              const canRemove = isAdmin && !isSelf && !isLastAdmin;
+
+              return (
+                <li
+                  key={m.id}
+                  className="flex items-center justify-between gap-3 p-3 bg-paper-sheet dark:bg-[#1A2234] rounded-lg border border-stone-200/80 dark:border-slate-700 shadow-paper-sm"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <IdentitySticker name={m.nickname} size="sm" />
+                    <div className="min-w-0">
+                      <span className="font-sans font-semibold text-sm text-ink-navy dark:text-slate-100 truncate block">
+                        {m.nickname}
+                        {isSelf && (
+                          <span className="ml-1.5 text-[11px] font-normal text-ink-muted">
+                            (You)
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="px-1.5 py-0.5 rounded bg-stone-100 dark:bg-slate-700 border border-border-stone dark:border-slate-600 text-ink-navy dark:text-slate-200 font-mono font-bold uppercase text-[10px]">
+                          {m.role}
+                        </span>
+                        {m.status === 'away' && (
+                          <span className="px-1.5 py-0.5 rounded bg-stone-100 dark:bg-slate-800 border border-border-stone dark:border-slate-700 text-accent-slate dark:text-slate-300 font-sans font-semibold text-[10px]">
+                            Away
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      disabled={!canRemove || removingMember}
+                      onClick={() => setMemberToRemove(m)}
+                      title={
+                        isSelf
+                          ? 'You cannot remove yourself'
+                          : isLastAdmin
+                          ? 'Cannot remove the last household admin'
+                          : `Remove ${m.nickname}`
+                      }
+                      aria-label={`Remove ${m.nickname}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-sans font-semibold text-accent-crimson dark:text-red-300 border border-red-200 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/40 transition disabled:opacity-40 disabled:pointer-events-none"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </PaperCard>
+
       {/* Member Profile Card */}
       <PaperCard variant="card" className="p-5 shadow-paper-sm space-y-4 border border-stone-200/80 dark:border-slate-700/80">
-        <h3 className="text-xl font-serif font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
+        <h3 className="text-xl font-sans font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
           <User className="w-4 h-4 text-accent-slate dark:text-slate-300" />
           <span>My Profile</span>
         </h3>
@@ -235,7 +315,7 @@ export function SettingsView({
         <div className="flex items-center justify-between p-3 bg-paper-sheet dark:bg-[#1A2234] rounded-lg border border-stone-200/80 dark:border-slate-700 text-xs shadow-paper-sm">
           <div>
             <span className="text-ink-muted dark:text-slate-400 block font-mono text-[11px]">Nickname</span>
-            <span className="font-serif font-bold text-ink-navy dark:text-slate-100 text-lg">{member.nickname}</span>
+            <span className="font-sans font-bold text-ink-navy dark:text-slate-100 text-lg">{member.nickname}</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded bg-stone-100 dark:bg-slate-700 border border-border-stone dark:border-slate-600 text-ink-navy dark:text-slate-200 font-mono font-bold uppercase text-[10px]">
@@ -270,27 +350,27 @@ export function SettingsView({
         </div>
       </PaperCard>
 
-      {/* Desk Stationery & Environment Controls */}
+      {/* Atmosphere & Environment Controls */}
       <PaperCard variant="card" className="p-5 shadow-paper-sm space-y-4 border border-stone-200/80 dark:border-slate-700/80">
-        <h3 className="text-xl font-serif font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
+        <h3 className="text-xl font-sans font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
           <Sun className="w-4 h-4 text-accent-slate dark:text-slate-300" />
-          <span>Desk & Atmosphere Controls</span>
+          <span>Desk &amp; Atmosphere Controls</span>
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Desk Lamp Night Mode Toggle */}
+          {/* Theme Toggle */}
           <div className="p-4 bg-paper-sheet dark:bg-[#1A2234] rounded-lg border border-stone-200/80 dark:border-slate-700 shadow-paper-sm flex items-center justify-between">
             <div>
               <span className="text-sm font-sans font-bold text-ink-navy dark:text-slate-100 block">
                 Desk Lamp (Theme)
               </span>
               <p className="text-xs text-ink-graphite dark:text-slate-400 mt-0.5 font-sans">
-                {isDark ? 'Night journal dark paper' : 'Daytime unbleached bond paper'}
+                {isDark ? 'Warm charcoal dark mode' : 'Warm oatmeal light mode'}
               </p>
             </div>
             <button
               type="button"
-              onClick={toggleDeskLamp}
+              onClick={toggleTheme}
               className={`p-2.5 rounded-lg border shadow-paper-sm transition active:scale-95 ${
                 isDark
                   ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
@@ -303,19 +383,19 @@ export function SettingsView({
             </button>
           </div>
 
-          {/* Procedural Audio Toggle */}
+          {/* Audio Toggle */}
           <div className="p-4 bg-paper-sheet dark:bg-[#1A2234] rounded-lg border border-stone-200/80 dark:border-slate-700 shadow-paper-sm flex items-center justify-between">
             <div>
               <span className="text-sm font-sans font-bold text-ink-navy dark:text-slate-100 block">
-                Stationery Audio
+                Tactile Audio
               </span>
               <p className="text-xs text-ink-graphite dark:text-slate-400 mt-0.5 font-sans">
-                {soundEnabled ? 'Paper rustle & stamp clicks active' : 'Audio effects muted'}
+                {soundEnabled ? 'Subtle audio & haptic clicks active' : 'Audio effects muted'}
               </p>
             </div>
             <button
               type="button"
-              onClick={toggleSound}
+              onClick={handleToggleSound}
               className={`p-2.5 rounded-lg border shadow-paper-sm transition active:scale-95 ${
                 soundEnabled
                   ? 'bg-emerald-100 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-stamp-clean dark:text-emerald-300'
@@ -343,9 +423,9 @@ export function SettingsView({
               </div>
               <p className="text-xs text-ink-graphite dark:text-slate-400 mt-0.5 font-sans">
                 {wakeLock.isSupported
-                  ? (wakeLock.isActive
-                      ? 'Screen will stay awake for wall-mounted tablet or fridge display.'
-                      : 'Keep screen awake without dimming when mounted on a fridge or counter.')
+                  ? wakeLock.isActive
+                    ? 'Screen will stay awake for wall-mounted tablet or fridge display.'
+                    : 'Keep screen awake without dimming when mounted on a fridge or counter.'
                   : 'Screen wake lock is not available on this device.'}
               </p>
             </div>
@@ -370,7 +450,7 @@ export function SettingsView({
 
       {/* Push Notifications Card */}
       <PaperCard variant="card" className="p-5 shadow-paper-sm space-y-4 border border-stone-200/80 dark:border-slate-700/80">
-        <h3 className="text-xl font-serif font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
+        <h3 className="text-xl font-sans font-bold text-ink-navy dark:text-slate-100 flex items-center gap-2">
           <Bell className="w-4 h-4 text-accent-slate dark:text-slate-300" />
           <span>Push Notifications</span>
         </h3>
@@ -379,7 +459,9 @@ export function SettingsView({
           <div className="p-4 bg-paper-sheet dark:bg-[#1A2234] border border-stone-200/80 dark:border-slate-700 rounded-lg flex items-start gap-3 text-xs shadow-paper-sm">
             <BellOff className="w-4 h-4 text-ink-muted shrink-0 mt-0.5" />
             <div>
-              <span className="font-serif font-bold text-base text-ink-navy dark:text-slate-200 block">Not supported in this browser</span>
+              <span className="font-sans font-bold text-base text-ink-navy dark:text-slate-200 block">
+                Not supported in this browser
+              </span>
               <p className="text-ink-graphite dark:text-slate-400 mt-0.5 font-sans">
                 Web Push requires a modern browser or adding this app to your iOS Home Screen.
               </p>
@@ -395,7 +477,7 @@ export function SettingsView({
                   <BellOff className="w-5 h-5 text-ink-muted shrink-0 mt-0.5" />
                 )}
                 <div>
-                  <span className="text-base font-serif font-bold text-ink-navy dark:text-slate-100 block">
+                  <span className="text-base font-sans font-bold text-ink-navy dark:text-slate-100 block">
                     {pushEnabled ? 'Active - Receiving Alerts' : 'Push Notifications Disabled'}
                   </span>
                   <p className="text-xs text-ink-graphite dark:text-slate-400 mt-0.5 font-sans">
@@ -431,20 +513,12 @@ export function SettingsView({
                 </button>
               )}
             </div>
-            {pushError && (
-              <div
-                role="alert"
-                className="p-2.5 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-stamp-dirty dark:text-red-300 text-xs flex items-center gap-2 font-sans font-medium"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{pushError}</span>
-              </div>
-            )}
+            <ErrorBanner message={pushError} />
           </div>
         )}
       </PaperCard>
 
-      {/* Logout / Danger Zone */}
+      {/* Logout */}
       <div className="pt-2">
         <button
           type="button"
@@ -455,6 +529,33 @@ export function SettingsView({
           <span>Log Out</span>
         </button>
       </div>
+
+      {/* Confirm Regenerate Invite Code */}
+      <ConfirmDialog
+        isOpen={confirmRegenOpen}
+        onClose={() => setConfirmRegenOpen(false)}
+        onConfirm={handleConfirmRegenerate}
+        title="Regenerate Invite Code"
+        description="Are you sure you want to regenerate the invite code? The old code will stop working immediately."
+        confirmLabel="Regenerate"
+        loading={regenerating}
+      />
+
+      {/* Confirm Remove Member */}
+      <ConfirmDialog
+        isOpen={Boolean(memberToRemove)}
+        onClose={() => setMemberToRemove(null)}
+        onConfirm={handleConfirmRemoveMember}
+        title="Remove Household Member"
+        description={
+          memberToRemove
+            ? `Remove ${memberToRemove.nickname} from ${household.name}? Their pending chores will move to Up for Grabs and history will be preserved.`
+            : ''
+        }
+        confirmLabel="Remove Member"
+        destructive
+        loading={removingMember}
+      />
     </div>
   );
 }
