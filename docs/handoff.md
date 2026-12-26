@@ -59,7 +59,6 @@ Follow [`docs/architecture-review-report.md`](./architecture-review-report.md) Â
    - Clear TanStack Query cache on `logout()` and remove redundant `getMe()` re-fetches in `AuthContext.tsx`.
    - Migrate `Onboarding.tsx` off legacy Moleskine/Kraft skeuomorphic covers, fix placeholder 70-byte PWA icons & indigo `manifest.json`, and add accessible `<Modal>` (`role="dialog"`, `Escape`, focus trap).
 4. **Housekeeping**:
-   - Archive or clean up `openspec/changes/architectural-deepening` once its remaining items are reconciled.
    - Run `/graphify --update` after each refactoring phase so `graphify-out/` stays current with `HEAD`.
 
 ---

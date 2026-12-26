@@ -27,11 +27,11 @@ The system SHALL support both predefined appliance presets (Dishwasher, Washing 
 - **THEN** the system persists the updated steps, automatically resets `current_state` to the new `state_step_1`, cancels any active timers, and broadcasts the update.
 
 ### Requirement: Core Appliance State Machine
-The system SHALL manage appliance lifecycles strictly along their configured linear cycle ($S_1 \rightarrow S_2 \rightarrow \dots \rightarrow S_k \rightarrow S_1$), where exactly one valid next state exists at any point in the cycle.
+The system SHALL manage appliance lifecycles strictly along their configured linear cycle ($S_1 \rightarrow S_2 \rightarrow \dots \rightarrow S_k \rightarrow S_1$), where exactly one valid next state exists at any point in the cycle, encapsulating all state transitions, step validations, canonical aliases, timer calculations, state audit logs, WebSocket notifications, and push alerts behind a deep service interface (`appliance_service.py`) that raises explicit domain exceptions.
 
 #### Scenario: Advancing appliance to its deterministic next state
 - **WHEN** a member advances an appliance currently in `state_step_2` of a 3-step cycle (`['empty', 'running', 'needs_attention']`)
-- **THEN** the system validates that `to_state` equals `state_step_3` ('needs_attention'), updates `current_state`, creates an audit log entry, and broadcasts the update.
+- **THEN** `appliance_service.py` validates that `to_state` equals `state_step_3` ('needs_attention'), updates `current_state`, records an `ApplianceStateLog` entry, commits the transaction, broadcasts `APPLIANCE_STATE_CHANGED` via WebSocket, and triggers push notifications if the state is `needs_attention` or `clean_needs_emptying`.
 
 #### Scenario: Looping from final step back to initial step
 - **WHEN** a member advances an appliance currently in the last non-null step of its cycle
@@ -39,11 +39,22 @@ The system SHALL manage appliance lifecycles strictly along their configured lin
 
 #### Scenario: Rejecting out-of-order state transition
 - **WHEN** a member attempts to transition an appliance to a state that is not the immediate next step in its configured cycle without `force=true`
-- **THEN** the system rejects the transition with a 400 Bad Request error specifying the expected next state.
+- **THEN** `appliance_service.py` raises an `ApplianceTransitionError`, which the HTTP router translates to a 400 Bad Request error specifying the expected next state.
+
+#### Scenario: Appliance not found in household
+- **WHEN** an operation is requested on an appliance ID that does not belong to the member's household
+- **THEN** `appliance_service.py` raises an `ApplianceNotFoundError`, which the HTTP router translates to a 404 Not Found HTTP response.
 
 #### Scenario: Aborting / Resetting an active cycle
 - **WHEN** a member invokes the abort/reset action on a running or in-progress appliance
-- **THEN** the system resets `current_state` to `state_step_1`, clears any active countdown timers (`timer_started_at=None`, `timer_ends_at=None`), records an audit log entry with `trigger_source='reset'`, and broadcasts the update.
+- **THEN** `appliance_service.py` resets `current_state` to `state_step_1`, clears any active countdown timers (`timer_started_at=None`, `timer_ends_at=None`), records an audit log entry with `trigger_source='reset'`, commits, and broadcasts the update.
+
+### Requirement: Seeding Default Appliances
+The system SHALL centralize default appliance definitions and initial seeding inside `appliance_service.py`.
+
+#### Scenario: Seeding default appliances for a new household
+- **WHEN** a household is created
+- **THEN** `household_service.py` invokes `appliance_service.seed_default_appliances(db, household_id)`, creating Washer, Dryer, and Dishwasher with canonical steps and timer defaults.
 
 ### Requirement: Real-Time Elapsed Time and Activity Logging
 The system SHALL track the exact timestamp of each state change, compute elapsed time in the current state, and maintain an audit log of recent state transitions with actor metadata.
