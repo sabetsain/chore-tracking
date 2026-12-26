@@ -1,28 +1,27 @@
 # Agent Instructions
 
-## 1. Project Context & Handoff
-When starting a session on this repository, please check the `~/.gemini/handoffs` (`.gemini/handoffs`) directory for project handoffs (such as `~/.gemini/handoffs/household-coordination-handoff.md`) instead of `/tmp` to understand the current architecture, completed MVP capabilities, conventions, and upcoming roadmap.
+## 1. Project Context & Handoffs
+- At the start of a session, read the project handoffs in `~/.gemini/handoffs` (such as `~/.gemini/handoffs/household-coordination-handoff.md`) to establish current architecture, completed capabilities, conventions, and roadmap context.
 
 ## 2. Codebase Exploration & Navigation (Graphify)
-- **Always use graphify for exploration**: Before making changes, designing new features, or tracing dependencies, query the persistent knowledge graph in `graphify-out/graph.json` using `/graphify query "<question>"`.
-- Use `/graphify path "<source>" "<target>"` to trace relationships between concepts or architectural layers.
-- Consult the graph to identify God Nodes, community boundaries, and affected test suites before modifying existing code.
+- Before modifying code, designing features, or tracing dependencies, query the knowledge graph in `graphify-out/graph.json` with `/graphify query "<question>"`.
+- Trace relationships across concepts and architectural layers with `/graphify path "<source>" "<target>"`.
+- Use the graph to identify God Nodes, community boundaries, and affected test suites ahead of changes.
 
 ## 3. Knowledge Graph Maintenance
-- When extending the codebase with new features, models, endpoints, or OpenSpec specifications, run `/graphify --update` to refresh `graphify-out/graph.json`, `graph.html`, and `GRAPH_REPORT.md`.
-- A git post-commit hook is installed to automatically re-extract AST relationships on each commit.
+- After adding or modifying features, models, endpoints, or OpenSpec specifications, run `/graphify --update` to refresh `graphify-out/graph.json`, `graph.html`, and `GRAPH_REPORT.md`.
+- The installed git post-commit hook automatically re-extracts AST relationships on each commit.
 
-## 4. Planning & Implementation Delegation
-- **Spec vs. Simple Plan Evaluation**: When approaching a proposed change or feature, explicitly consider whether it warrants a full specification (e.g., OpenSpec change) versus a lightweight implementation plan.
-- **Grill-Me Alignment**: Assess whether a `/grill-me` session is required with the user prior to writing out the plan or spec to resolve ambiguities, challenge assumptions, and align on design decisions early.
-- **Always delegate implementation to subagents**: Execute code changes via subagents to keep their context window free of conversational planning clutter.
+## 4. Planning, Delegation & Swarm Model Allocation
+- Evaluate whether a proposed change calls for a full specification (such as an OpenSpec change) or a lightweight implementation plan.
+- Assess whether a `/grill-me` alignment session with the user is appropriate before drafting a plan or specification so ambiguities and design trade-offs are resolved early.
+- Delegate code changes to subagents or swarm workers to keep the orchestration context focused and uncluttered.
+- In `/swarm` sessions, assign Helium models to planning and implementation workers, and reserve Neon models for orchestration and complex reasoning.
 
-## 5. Future Roadmap & Product Specifications
-- Consult `ROADMAP.md` for long-term product vision, architectural specifications for future capabilities (such as the Custom Appliance Engine, E-Ink Kiosk hardware, Smart Plug power profiling, and Chore Karma economics), and upcoming roadmap priorities.
-- Keep `ROADMAP.md` updated whenever new ideas, advanced feature architectures, or deferred capabilities are identified.
+## 5. Roadmap & Product Specifications
+- Consult `ROADMAP.md` for long-term product vision, architectural specs for upcoming capabilities (such as the Custom Appliance Engine, E-Ink Kiosk hardware, Smart Plug power profiling, and Chore Karma economics), and roadmap priorities.
+- Update `ROADMAP.md` when new ideas, future architectures, or deferred capabilities emerge.
 
 ## 6. Git & Worktree Conventions
-- **Always git commit on completion**: After a set of tasks is completed according to an OpenSpec change, or after any plan gets implemented, always git commit the changes with a clear, descriptive message.
-- **Do not delete worktrees**: Never delete git worktrees. The user will delete worktrees manually.
-
-
+- Commit completed work—whether an OpenSpec change or an implementation plan—with a clear, descriptive commit message.
+- Leave git worktrees intact; the user manages worktree cleanup manually.
