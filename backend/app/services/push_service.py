@@ -1,13 +1,18 @@
+import asyncio
 import json
 import logging
-from typing import Any, Optional
 import uuid
+from typing import Any, Optional, Sequence
+
 from pywebpush import WebPushException, webpush
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import PushSubscription
+from app.events import PushTarget, UnitOfWork
+from app.exceptions import ValidationError
+from app.models import Member, PushSubscription
+from app.schemas import PushSubscriptionCreate
 
 logger = logging.getLogger(__name__)
 
@@ -46,83 +51,6 @@ def create_chore_payload(chore_title: str, message: Optional[str] = None) -> dic
     }
 
 
-async def send_push_notification(
-    db: AsyncSession,
-    subscription: PushSubscription,
-    payload: dict[str, Any],
-) -> bool:
-    if not settings.VAPID_PRIVATE_KEY or not settings.VAPID_PUBLIC_KEY:
-        logger.info("VAPID keys not configured; skipping push dispatch.")
-        return False
-
-    sub_info = {
-        "endpoint": subscription.endpoint,
-        "keys": {
-            "p256dh": subscription.p256dh_key,
-            "auth": subscription.auth_key,
-        },
-    }
-
-    try:
-        webpush(
-            subscription_info=sub_info,
-            data=json.dumps(payload),
-            vapid_private_key=settings.VAPID_PRIVATE_KEY,
-            vapid_claims={"sub": f"mailto:{settings.VAPID_CLAIMS_EMAIL}"},
-        )
-        return True
-    except WebPushException as e:
-        status_code = getattr(e.response, "status_code", None) if e.response is not None else None
-        if status_code in [404, 410]:
-            logger.warning(f"Push subscription expired ({status_code}). Removing {subscription.endpoint}.")
-            try:
-                await db.delete(subscription)
-                await db.commit()
-            except Exception as db_err:
-                logger.error(f"Error removing expired subscription: {db_err}")
-        else:
-            logger.error(f"WebPushException sending notification: {e}")
-        return False
-    except Exception as e:
-        logger.error(f"Unexpected error sending push notification: {e}")
-        return False
-
-
-async def notify_household_appliance_clean(
-    db: AsyncSession,
-    household_id: uuid.UUID,
-    appliance_name: str,
-    message: Optional[str] = None,
-    appliance_id: Optional[uuid.UUID] = None,
-    to_state: Optional[str] = None,
-) -> None:
-    stmt = select(PushSubscription).where(PushSubscription.household_id == household_id)
-    res = await db.execute(stmt)
-    subscriptions = res.scalars().all()
-    payload = create_appliance_payload(
-        appliance_name,
-        message=message,
-        appliance_id=appliance_id,
-        to_state=to_state,
-    )
-    for sub in subscriptions:
-        await send_push_notification(db, sub, payload)
-
-
-async def notify_member_chore_assignment(
-    db: AsyncSession,
-    member_id: uuid.UUID,
-    chore_title: str,
-    message: Optional[str] = None,
-) -> None:
-    stmt = select(PushSubscription).where(PushSubscription.member_id == member_id)
-    res = await db.execute(stmt)
-    subscriptions = res.scalars().all()
-    payload = create_chore_payload(chore_title, message=message)
-    for sub in subscriptions:
-        await send_push_notification(db, sub, payload)
-
-
 def create_appliance_timer_payload(
     appliance_name: str,
     message: Optional[str] = None,
@@ -145,6 +73,217 @@ def create_appliance_timer_payload(
     }
 
 
+async def upsert_subscription(
+    uow: UnitOfWork,
+    current_member: Member,
+    data: PushSubscriptionCreate,
+) -> PushSubscription:
+    p256dh = data.p256dh_key or (data.keys.p256dh if data.keys else None)
+    auth = data.auth_key or (data.keys.auth if data.keys else None)
+
+    if not p256dh or not auth:
+        raise ValidationError("p256dh and auth encryption keys are required")
+
+    stmt = select(PushSubscription).where(PushSubscription.endpoint == data.endpoint)
+    res = await uow.session.execute(stmt)
+    subscription = res.scalar_one_or_none()
+
+    if subscription:
+        subscription.member_id = current_member.id
+        subscription.household_id = current_member.household_id
+        subscription.p256dh_key = p256dh
+        subscription.auth_key = auth
+    else:
+        subscription = PushSubscription(
+            member_id=current_member.id,
+            household_id=current_member.household_id,
+            endpoint=data.endpoint,
+            p256dh_key=p256dh,
+            auth_key=auth,
+        )
+        uow.session.add(subscription)
+
+    await uow.flush()
+    await uow.session.refresh(subscription)
+    await uow.commit()
+    return subscription
+
+
+async def delete_subscriptions(
+    uow: UnitOfWork,
+    member_id: uuid.UUID,
+    endpoint: Optional[str] = None,
+    delete_all: bool = False,
+) -> None:
+    cleaned_endpoint = endpoint.strip() if endpoint else None
+    if not cleaned_endpoint and not delete_all:
+        raise ValidationError(
+            "Either an endpoint in the request body or ?all=true is required"
+        )
+
+    stmt = delete(PushSubscription).where(PushSubscription.member_id == member_id)
+    if cleaned_endpoint:
+        stmt = stmt.where(PushSubscription.endpoint == cleaned_endpoint)
+
+    await uow.session.execute(stmt)
+    await uow.commit()
+
+
+async def send_push_to_subscription(
+    subscription: PushSubscription,
+    payload: dict[str, Any],
+) -> tuple[bool, bool]:
+    """Send a single Web Push via threadpool. Returns (sent, expired)."""
+    if not settings.VAPID_PRIVATE_KEY or not settings.VAPID_PUBLIC_KEY:
+        logger.info("VAPID keys not configured; skipping push dispatch.")
+        return False, False
+
+    sub_info = {
+        "endpoint": subscription.endpoint,
+        "keys": {
+            "p256dh": subscription.p256dh_key,
+            "auth": subscription.auth_key,
+        },
+    }
+
+    try:
+        await asyncio.to_thread(
+            webpush,
+            subscription_info=sub_info,
+            data=json.dumps(payload),
+            vapid_private_key=settings.VAPID_PRIVATE_KEY,
+            vapid_claims={"sub": f"mailto:{settings.VAPID_CLAIMS_EMAIL}"},
+        )
+        return True, False
+    except WebPushException as e:
+        status_code = getattr(e.response, "status_code", None) if e.response is not None else None
+        if status_code in (404, 410):
+            logger.warning(
+                "Push subscription expired (%s). Marking for removal: %s",
+                status_code,
+                subscription.endpoint,
+            )
+            return False, True
+        logger.error("WebPushException sending notification: %s", e)
+        return False, False
+    except Exception as e:
+        logger.error("Unexpected error sending push notification: %s", e)
+        return False, False
+
+
+async def dispatch_push_targets(
+    db: AsyncSession,
+    targets: Sequence[PushTarget],
+) -> None:
+    """Dispatch push targets inside an isolated session and batch-delete expired 404/410 rows once."""
+    if not targets:
+        return
+
+    expired_ids: set[uuid.UUID] = set()
+    for target in targets:
+        if target.kind == "appliance_clean" and target.household_id:
+            stmt = select(PushSubscription).where(
+                PushSubscription.household_id == target.household_id
+            )
+            payload = create_appliance_payload(
+                target.appliance_name or "Appliance",
+                message=target.message,
+                appliance_id=target.appliance_id,
+                to_state=target.to_state,
+            )
+        elif target.kind == "appliance_timer_complete" and target.household_id:
+            stmt = select(PushSubscription).where(
+                PushSubscription.household_id == target.household_id
+            )
+            payload = create_appliance_timer_payload(
+                target.appliance_name or "Appliance",
+                message=target.message,
+                appliance_id=target.appliance_id,
+                to_state=target.to_state,
+            )
+        elif target.kind == "chore_assignment" and target.member_id:
+            stmt = select(PushSubscription).where(
+                PushSubscription.member_id == target.member_id
+            )
+            payload = create_chore_payload(
+                target.chore_title or "Chore",
+                message=target.message,
+            )
+        else:
+            continue
+
+        subscriptions = (await db.execute(stmt)).scalars().all()
+        for sub in subscriptions:
+            if sub.id in expired_ids:
+                continue
+            _, expired = await send_push_to_subscription(sub, payload)
+            if expired:
+                expired_ids.add(sub.id)
+
+    if expired_ids:
+        await db.execute(
+            delete(PushSubscription).where(PushSubscription.id.in_(expired_ids))
+        )
+        await db.commit()
+
+
+async def send_push_notification(
+    db: AsyncSession,
+    subscription: PushSubscription,
+    payload: dict[str, Any],
+) -> bool:
+    sent, expired = await send_push_to_subscription(subscription, payload)
+    if expired:
+        try:
+            await db.delete(subscription)
+            await db.commit()
+        except Exception as db_err:
+            logger.error("Error removing expired subscription: %s", db_err)
+    return sent
+
+
+async def notify_household_appliance_clean(
+    db: AsyncSession,
+    household_id: uuid.UUID,
+    appliance_name: str,
+    message: Optional[str] = None,
+    appliance_id: Optional[uuid.UUID] = None,
+    to_state: Optional[str] = None,
+) -> None:
+    await dispatch_push_targets(
+        db,
+        (
+            PushTarget(
+                kind="appliance_clean",
+                household_id=household_id,
+                appliance_id=appliance_id,
+                appliance_name=appliance_name,
+                to_state=to_state,
+                message=message,
+            ),
+        ),
+    )
+
+
+async def notify_member_chore_assignment(
+    db: AsyncSession,
+    member_id: uuid.UUID,
+    chore_title: str,
+    message: Optional[str] = None,
+) -> None:
+    await dispatch_push_targets(
+        db,
+        (
+            PushTarget(
+                kind="chore_assignment",
+                member_id=member_id,
+                chore_title=chore_title,
+                message=message,
+            ),
+        ),
+    )
+
+
 async def notify_household_appliance_timer_complete(
     db: AsyncSession,
     household_id: uuid.UUID,
@@ -153,15 +292,16 @@ async def notify_household_appliance_timer_complete(
     appliance_id: Optional[uuid.UUID] = None,
     to_state: Optional[str] = None,
 ) -> None:
-    stmt = select(PushSubscription).where(PushSubscription.household_id == household_id)
-    res = await db.execute(stmt)
-    subscriptions = res.scalars().all()
-    payload = create_appliance_timer_payload(
-        appliance_name,
-        message=message,
-        appliance_id=appliance_id,
-        to_state=to_state,
+    await dispatch_push_targets(
+        db,
+        (
+            PushTarget(
+                kind="appliance_timer_complete",
+                household_id=household_id,
+                appliance_id=appliance_id,
+                appliance_name=appliance_name,
+                to_state=to_state,
+                message=message,
+            ),
+        ),
     )
-    for sub in subscriptions:
-        await send_push_notification(db, sub, payload)
-

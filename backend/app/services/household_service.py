@@ -6,6 +6,17 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.events import UnitOfWork
+from app.exceptions import (
+    HouseholdNotFoundError,
+    InvalidCredentialsError,
+    InviteCodeGenerationError,
+    MemberNotFoundError,
+    MemberValidationError,
+    NicknameConflictError,
+    RateLimitExceededError,
+    ValidationError,
+)
 from app.models import Household, Member
 from app.schemas import (
     AuthResponse, HouseholdCreate, HouseholdJoin, InviteCodeResponse,
@@ -13,7 +24,6 @@ from app.schemas import (
 )
 from app.security import create_access_token, generate_invite_code, get_pin_hash, verify_pin
 from app.services import appliance_service
-from app.websocket import ws_manager
 
 LOGIN_RATE_LIMIT_WINDOW_SECONDS = 60
 LOGIN_RATE_LIMIT_MAX_ATTEMPTS = 5
@@ -53,36 +63,6 @@ def _record_login_failure(key: tuple[str, str, str], now: float) -> None:
     bucket.append(now)
 
 
-class HouseholdNotFoundError(Exception):
-    pass
-
-
-class MemberNotFoundError(Exception):
-    pass
-
-
-class MemberValidationError(Exception):
-    pass
-
-
-class NicknameConflictError(Exception):
-    pass
-
-
-class InvalidCredentialsError(Exception):
-    pass
-
-
-class RateLimitExceededError(Exception):
-    def __init__(self, message: str, retry_after: int = LOGIN_RATE_LIMIT_WINDOW_SECONDS):
-        super().__init__(message)
-        self.retry_after = retry_after
-
-
-class InviteCodeGenerationError(Exception):
-    pass
-
-
 async def _generate_unique_invite_code(
     db: AsyncSession,
     exclude: Optional[str] = None,
@@ -99,9 +79,10 @@ async def _generate_unique_invite_code(
 
 
 async def create_household(
-    db: AsyncSession,
+    uow: UnitOfWork,
     data: HouseholdCreate,
 ) -> AuthResponse:
+    db = uow.session
     pin_hash = await get_pin_hash(data.pin) if data.pin else None
 
     household: Optional[Household] = None
@@ -132,10 +113,10 @@ async def create_household(
         status="active",
     )
     db.add(member)
-    await db.flush()
+    await uow.flush()
 
     await appliance_service.seed_default_appliances(db, household.id)
-    await db.commit()
+    await uow.commit()
     await db.refresh(household)
     await db.refresh(member)
 
@@ -156,9 +137,10 @@ async def create_household(
 
 
 async def join_household(
-    db: AsyncSession,
+    uow: UnitOfWork,
     data: HouseholdJoin,
 ) -> AuthResponse:
+    db = uow.session
     code = data.invite_code.strip().upper()
     hh_stmt = select(Household).where(Household.invite_code == code)
     res = await db.execute(hh_stmt)
@@ -186,7 +168,7 @@ async def join_household(
         status="active",
     )
     db.add(member)
-    await db.commit()
+    await uow.commit()
     await db.refresh(member)
 
     access_token = create_access_token(
@@ -206,9 +188,10 @@ async def join_household(
 
 
 async def regenerate_invite_code(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
 ) -> InviteCodeResponse:
+    db = uow.session
     hh_stmt = select(Household).where(Household.id == household_id)
     res = await db.execute(hh_stmt)
     household = res.scalar_one_or_none()
@@ -232,12 +215,12 @@ async def regenerate_invite_code(
     if not new_invite_code:
         raise InviteCodeGenerationError("Failed to generate new invite code")
 
-    await db.commit()
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="INVITE_CODE_REGENERATED",
-        data={"household_id": str(household_id), "invite_code": new_invite_code},
+        payload={"household_id": str(household_id), "invite_code": new_invite_code},
     )
+    await uow.commit()
     return InviteCodeResponse(invite_code=new_invite_code)
 
 
@@ -260,7 +243,7 @@ async def login_member(
     client_ip: str = "unknown",
 ) -> AuthResponse:
     if not data.household_id and not data.invite_code:
-        raise ValueError("Either household_id or invite_code must be provided")
+        raise ValidationError("Either household_id or invite_code must be provided")
 
     nickname = data.nickname.strip()
     household_key = str(data.household_id) if data.household_id else data.invite_code.strip().upper()
@@ -335,7 +318,7 @@ async def get_me(
 
 
 async def update_member_status(
-    db: AsyncSession,
+    uow: UnitOfWork,
     current_member: Member,
     data: MemberStatusUpdate,
 ) -> Member:
@@ -345,22 +328,24 @@ async def update_member_status(
     else:
         current_member.away_until = None
 
-    await db.commit()
-    await db.refresh(current_member)
-    await ws_manager.broadcast(
+    await uow.flush()
+    await uow.session.refresh(current_member)
+    uow.record_ws(
         household_id=current_member.household_id,
         event="MEMBER_STATUS_CHANGED",
-        data=MemberOut.model_validate(current_member).model_dump(mode="json"),
+        payload=MemberOut.model_validate(current_member).model_dump(mode="json"),
     )
+    await uow.commit()
     return current_member
 
 
 async def delete_member(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     member_id: uuid.UUID,
     actor_member_id: Optional[uuid.UUID] = None,
 ) -> None:
+    db = uow.session
     if actor_member_id is not None and member_id == actor_member_id:
         raise MemberValidationError("You cannot delete your own account")
 
@@ -383,9 +368,9 @@ async def delete_member(
             raise MemberValidationError("Cannot delete the last admin of the household")
 
     await db.delete(member_to_delete)
-    await db.commit()
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="MEMBER_STATUS_CHANGED",
-        data={"action": "deleted", "member_id": str(member_id)},
+        payload={"action": "deleted", "member_id": str(member_id)},
     )
+    await uow.commit()

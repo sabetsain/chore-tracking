@@ -4,26 +4,14 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.events import PushTarget, UnitOfWork
+from app.exceptions import (
+    ApplianceNotFoundError,
+    ApplianceTransitionError,
+    ApplianceValidationError,
+)
 from app.models import Appliance, ApplianceStateLog
 from app.schemas import ApplianceCreate, ApplianceOut, ApplianceUpdate, MAX_TIMER_MINUTES
-from app.services.push_service import notify_household_appliance_clean
-from app.websocket import ws_manager
-
-
-class ApplianceNotFoundError(Exception):
-    pass
-
-
-class ApplianceTransitionError(Exception):
-    pass
-
-
-class ApplianceValidationError(Exception):
-    pass
-
-
-class AppliancePermissionError(Exception):
-    pass
 
 
 async def list_appliances(
@@ -40,11 +28,12 @@ async def list_appliances(
 
 
 async def create_appliance(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     member_id: Optional[uuid.UUID],
     data: ApplianceCreate,
 ) -> Appliance:
+    db = uow.session
     appliance = Appliance(
         household_id=household_id,
         name=data.name,
@@ -60,13 +49,14 @@ async def create_appliance(
         updated_by_member_id=member_id,
     )
     db.add(appliance)
-    await db.commit()
+    await uow.flush()
     await db.refresh(appliance)
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=appliance.household_id,
         event="APPLIANCE_STATE_CHANGED",
-        data=ApplianceOut.model_validate(appliance).model_dump(mode="json"),
+        payload=ApplianceOut.model_validate(appliance).model_dump(mode="json"),
     )
+    await uow.commit()
     return appliance
 
 
@@ -87,7 +77,7 @@ async def get_appliance(
 
 
 async def transition_appliance_state(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     member_id: Optional[uuid.UUID],
     appliance_id: uuid.UUID,
@@ -95,6 +85,7 @@ async def transition_appliance_state(
     force: bool = False,
     timer_minutes: Optional[int] = None,
 ) -> Appliance:
+    db = uow.session
     appliance = await get_appliance(db, household_id, appliance_id)
     ordered_steps = appliance.get_ordered_steps()
 
@@ -160,32 +151,38 @@ async def transition_appliance_state(
     )
     db.add(state_log)
 
-    await db.commit()
+    await uow.flush()
     await db.refresh(appliance)
-    await ws_manager.broadcast(
-        household_id=appliance.household_id,
-        event="APPLIANCE_STATE_CHANGED",
-        data=ApplianceOut.model_validate(appliance).model_dump(mode="json"),
-    )
 
+    push_targets: tuple[PushTarget, ...] = ()
     if appliance.current_state in ("clean_needs_emptying", "needs_attention"):
-        await notify_household_appliance_clean(
-            db=db,
-            household_id=appliance.household_id,
-            appliance_name=appliance.name,
-            appliance_id=appliance.id,
-            to_state=appliance.get_next_state(),
+        push_targets = (
+            PushTarget(
+                kind="appliance_clean",
+                household_id=appliance.household_id,
+                appliance_id=appliance.id,
+                appliance_name=appliance.name,
+                to_state=appliance.get_next_state(),
+            ),
         )
 
+    uow.record_ws(
+        household_id=appliance.household_id,
+        event="APPLIANCE_STATE_CHANGED",
+        payload=ApplianceOut.model_validate(appliance).model_dump(mode="json"),
+        push_targets=push_targets,
+    )
+    await uow.commit()
     return appliance
 
 
 async def reset_appliance(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     member_id: Optional[uuid.UUID],
     appliance_id: uuid.UUID,
 ) -> Appliance:
+    db = uow.session
     appliance = await get_appliance(db, household_id, appliance_id)
 
     now = datetime.now(timezone.utc)
@@ -210,23 +207,25 @@ async def reset_appliance(
     )
     db.add(state_log)
 
-    await db.commit()
+    await uow.flush()
     await db.refresh(appliance)
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=appliance.household_id,
         event="APPLIANCE_STATE_CHANGED",
-        data=ApplianceOut.model_validate(appliance).model_dump(mode="json"),
+        payload=ApplianceOut.model_validate(appliance).model_dump(mode="json"),
     )
+    await uow.commit()
     return appliance
 
 
 async def update_appliance(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     member_id: Optional[uuid.UUID],
     appliance_id: uuid.UUID,
     data: ApplianceUpdate,
 ) -> Appliance:
+    db = uow.session
     appliance = await get_appliance(db, household_id, appliance_id)
     fields_set = data.model_fields_set
 
@@ -299,14 +298,15 @@ async def update_appliance(
             db.add(state_log)
 
     appliance.updated_by_member_id = member_id
-    await db.commit()
+    await uow.flush()
     await db.refresh(appliance)
 
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=appliance.household_id,
         event="APPLIANCE_STATE_CHANGED",
-        data=ApplianceOut.model_validate(appliance).model_dump(mode="json"),
+        payload=ApplianceOut.model_validate(appliance).model_dump(mode="json"),
     )
+    await uow.commit()
     return appliance
 
 

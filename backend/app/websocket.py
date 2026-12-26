@@ -2,6 +2,7 @@ import uuid
 from typing import Any, Optional
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 
+from app.exceptions import UnauthorizedError
 from app.security import decode_access_token
 
 
@@ -57,7 +58,7 @@ async def websocket_endpoint(
 
     try:
         payload = decode_access_token(token)
-    except Exception:
+    except UnauthorizedError:
         await websocket.close(
             code=status.WS_1008_POLICY_VIOLATION,
             reason="Invalid authentication token",

@@ -215,3 +215,73 @@ async def test_update_chore_clears_description_with_explicit_null(client: AsyncC
     assert cleared.json()["description"] is None
 
 
+@pytest.mark.asyncio
+async def test_domain_error_response_shape_and_nickname_conflict_400(client: AsyncClient):
+    create_res = await client.post(
+        "/api/v1/households",
+        json={"name": "Domain Err House", "nickname": "Sherlock"},
+    )
+    invite_code = create_res.json()["household"]["invite_code"]
+
+    dup = await client.post(
+        "/api/v1/households/join",
+        json={"invite_code": invite_code, "nickname": "Sherlock"},
+    )
+    assert dup.status_code == 400
+    body = dup.json()
+    assert "already" in body["detail"].lower()
+    assert body["code"] == "nickname_conflict"
+    assert body["details"] == {}
+
+    unauth = await client.get("/api/v1/members/me")
+    assert unauth.status_code == 401
+    assert unauth.headers.get("www-authenticate") == "Bearer"
+    assert unauth.json()["code"] == "unauthorized"
+
+
+@pytest.mark.asyncio
+async def test_create_chore_atomic_rollback_emits_no_events(
+    client: AsyncClient, db_session: AsyncSession
+):
+    from unittest.mock import AsyncMock
+    from app.events import UnitOfWork
+    from app.models import Chore
+    from app.schemas import ChoreCreate
+    from app.services import chore_service
+
+    hh = await client.post("/api/v1/households", json={"name": "Atomic House", "nickname": "Alice"})
+    hh_id = uuid.UUID(hh.json()["household"]["id"])
+
+    publisher = AsyncMock()
+    uow = UnitOfWork(session=db_session, publisher=publisher)
+
+    orig_flush = uow.flush
+    flush_calls = 0
+
+    async def fail_on_assignment_flush():
+        nonlocal flush_calls
+        flush_calls += 1
+        await orig_flush()
+        if flush_calls == 2:
+            raise RuntimeError("Simulated assignment write failure")
+
+    uow.flush = fail_on_assignment_flush  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="Simulated assignment write failure"):
+        await chore_service.create_chore(
+            uow=uow,
+            household_id=hh_id,
+            data=ChoreCreate(title="Should Rollback", effort_weight=3),
+        )
+
+    await uow.rollback()
+
+    chores = (
+        await db_session.execute(select(Chore).where(Chore.household_id == hh_id))
+    ).scalars().all()
+    assert chores == []
+    publisher.publish_ws.assert_not_awaited()
+    publisher.schedule_push.assert_not_called()
+
+
+

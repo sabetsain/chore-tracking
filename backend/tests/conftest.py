@@ -4,18 +4,29 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.database import Base, get_db
+from app.events import get_push_session_factory
 from app.main import app
 
 
 @pytest.fixture
 async def client(db_session: AsyncSession):
+    test_session_factory = async_sessionmaker(
+        bind=db_session.bind,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
     async def override_get_db():
         yield db_session
 
+    def override_get_push_session_factory():
+        return test_session_factory
+
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_push_session_factory] = override_get_push_session_factory
     async with AsyncClient(
         transport=ASGITransport(app=app),
-        base_url="http://test"
+        base_url="http://test",
     ) as ac:
         yield ac
     app.dependency_overrides.clear()

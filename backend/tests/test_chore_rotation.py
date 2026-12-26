@@ -545,10 +545,13 @@ async def test_reshuffle_inactive_guard_and_push_on_reshuffle(client: AsyncClien
         json={"member_id": other_member["id"]},
     )
 
-    with patch("app.services.push_service.notify_member_chore_assignment", new_callable=AsyncMock) as mock_notify:
+    with patch("app.events.dispatch_push_isolated", new_callable=AsyncMock) as mock_dispatch:
         ok_res = await client.post("/api/v1/chores/rotation/reshuffle", headers=headers)
         assert ok_res.status_code == 200
-        assert mock_notify.await_count >= 1
+        mock_dispatch.assert_awaited_once()
+        targets = mock_dispatch.call_args.args[0]
+        assert len(targets) >= 1
+        assert targets[0].kind == "chore_assignment"
 
 
 @pytest.mark.asyncio
@@ -576,17 +579,19 @@ async def test_reassign_rejects_away_target_and_completed_and_notifies(client: A
     )
     assert away_res.status_code == 400
 
-    # Bob returns active -> reassign notifies Bob
+    # Bob returns active -> reassign notifies Bob via post-commit dispatch_push_isolated
     await client.patch("/api/v1/members/me/status", headers=bob_headers, json={"status": "active"})
-    with patch("app.services.push_service.notify_member_chore_assignment", new_callable=AsyncMock) as mock_notify:
+    with patch("app.events.dispatch_push_isolated", new_callable=AsyncMock) as mock_dispatch:
         ok_res = await client.patch(
             f"/api/v1/chores/assignments/{a_id}/reassign",
             headers=alice_headers,
             json={"member_id": bob_id},
         )
         assert ok_res.status_code == 200
-        mock_notify.assert_awaited_once()
-        assert str(mock_notify.call_args.kwargs["member_id"]) == bob_id
+        mock_dispatch.assert_awaited_once()
+        targets = mock_dispatch.call_args.args[0]
+        assert len(targets) == 1
+        assert str(targets[0].member_id) == bob_id
 
     # Completed assignment cannot be reassigned
     await client.post(f"/api/v1/chores/assignments/{a_id}/complete", headers=bob_headers)

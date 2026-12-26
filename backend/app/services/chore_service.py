@@ -7,6 +7,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.events import PushTarget, UnitOfWork
+from app.exceptions import (
+    ChoreNotFoundError,
+    ChorePermissionError,
+    ChoreValidationError,
+)
 from app.models import Chore, ChoreAssignment, ChoreLog, Household, Member
 from app.schemas import (
     ChoreAssignmentOut,
@@ -17,21 +23,8 @@ from app.schemas import (
     ChoreSwapRequest,
     ChoreUpdate,
 )
-from app.websocket import ws_manager
 
 logger = logging.getLogger(__name__)
-
-
-class ChoreNotFoundError(Exception):
-    pass
-
-
-class ChoreValidationError(Exception):
-    pass
-
-
-class ChorePermissionError(Exception):
-    pass
 
 
 def get_current_week_start(d: Optional[date] = None, tz_name: Optional[str] = None) -> date:
@@ -95,102 +88,6 @@ async def _resolve_household(db: AsyncSession, household: Union[Household, uuid.
     return hh
 
 
-async def get_or_generate_weekly_assignments(
-    db: AsyncSession,
-    household_id: uuid.UUID,
-    week_start_date: date,
-) -> list[ChoreAssignment]:
-    household = await db.get(Household, household_id)
-    is_rotation_active = household.chore_rotation_active if household else False
-
-    chore_stmt = (
-        select(Chore)
-        .where(Chore.household_id == household_id, Chore.is_active == True)
-        .order_by(Chore.created_at.asc(), Chore.id.asc())
-    )
-    chore_res = await db.execute(chore_stmt)
-    active_chores = list(chore_res.scalars().all())
-
-    member_stmt = (
-        select(Member)
-        .where(Member.household_id == household_id)
-        .order_by(Member.created_at.asc(), Member.id.asc())
-    )
-    member_res = await db.execute(member_stmt)
-    all_members = list(member_res.scalars().all())
-    active_members = [m for m in all_members if m.status == "active"]
-    N = len(active_members)
-
-    existing_stmt = (
-        select(ChoreAssignment)
-        .join(Chore, ChoreAssignment.chore_id == Chore.id)
-        .where(
-            Chore.household_id == household_id,
-            ChoreAssignment.week_start_date == week_start_date,
-        )
-    )
-    existing_res = await db.execute(existing_stmt)
-    existing_assignments = list(existing_res.scalars().all())
-    assigned_chore_ids = {a.chore_id for a in existing_assignments}
-
-    created_any = False
-    newly_assigned: list[tuple[uuid.UUID, str]] = []
-
-    if not is_rotation_active or N == 0:
-        for chore in active_chores:
-            if chore.id not in assigned_chore_ids:
-                new_assignment = ChoreAssignment(
-                    chore_id=chore.id,
-                    member_id=None,
-                    week_start_date=week_start_date,
-                    status="pending",
-                )
-                db.add(new_assignment)
-                created_any = True
-    else:
-        chore_to_member = partition_chores_lpt(active_chores, active_members, week_start_date)
-        for chore in active_chores:
-            if chore.id not in assigned_chore_ids:
-                assigned_member_id = chore_to_member.get(chore.id)
-                new_assignment = ChoreAssignment(
-                    chore_id=chore.id,
-                    member_id=assigned_member_id,
-                    week_start_date=week_start_date,
-                    status="pending",
-                )
-                db.add(new_assignment)
-                created_any = True
-                if assigned_member_id:
-                    newly_assigned.append((assigned_member_id, chore.title))
-
-    if created_any:
-        await db.commit()
-        db.expire_all()
-        from app.services.push_service import notify_member_chore_assignment
-        for mem_id, title in newly_assigned:
-            await notify_member_chore_assignment(db=db, member_id=mem_id, chore_title=title)
-
-    res_stmt = (
-        select(ChoreAssignment)
-        .options(
-            selectinload(ChoreAssignment.member),
-            selectinload(ChoreAssignment.chore),
-            selectinload(ChoreAssignment.completed_by_member),
-        )
-        .execution_options(populate_existing=True)
-        .join(Chore, ChoreAssignment.chore_id == Chore.id)
-        .where(
-            Chore.household_id == household_id,
-            ChoreAssignment.week_start_date == week_start_date,
-        )
-        .order_by(Chore.created_at.asc(), Chore.id.asc())
-    )
-    final_res = await db.execute(res_stmt)
-    assignments = list(final_res.scalars().all())
-    await _attach_duty_counts(db, assignments)
-    return assignments
-
-
 async def _attach_duty_counts(
     db: AsyncSession,
     assignments: list[ChoreAssignment],
@@ -212,6 +109,114 @@ async def _attach_duty_counts(
         assignment.duty_instances_count = counts.get(assignment.id, 0)
 
 
+async def _load_week_assignments(
+    db: AsyncSession,
+    household_id: uuid.UUID,
+    week_start_date: date,
+) -> list[ChoreAssignment]:
+    res_stmt = (
+        select(ChoreAssignment)
+        .options(
+            selectinload(ChoreAssignment.member),
+            selectinload(ChoreAssignment.chore),
+            selectinload(ChoreAssignment.completed_by_member),
+        )
+        .execution_options(populate_existing=True)
+        .join(Chore, ChoreAssignment.chore_id == Chore.id)
+        .where(
+            Chore.household_id == household_id,
+            ChoreAssignment.week_start_date == week_start_date,
+        )
+        .order_by(Chore.created_at.asc(), Chore.id.asc())
+    )
+    final_res = await db.execute(res_stmt)
+    assignments = list(final_res.scalars().all())
+    await _attach_duty_counts(db, assignments)
+    return assignments
+
+
+async def get_or_generate_weekly_assignments(
+    uow: UnitOfWork,
+    household_id: uuid.UUID,
+    week_start_date: date,
+) -> list[ChoreAssignment]:
+    db = uow.session
+    household = await db.get(Household, household_id)
+    is_rotation_active = household.chore_rotation_active if household else False
+
+    chore_stmt = (
+        select(Chore)
+        .where(Chore.household_id == household_id, Chore.is_active == True)
+        .order_by(Chore.created_at.asc(), Chore.id.asc())
+    )
+    active_chores = list((await db.execute(chore_stmt)).scalars().all())
+
+    member_stmt = (
+        select(Member)
+        .where(Member.household_id == household_id)
+        .order_by(Member.created_at.asc(), Member.id.asc())
+    )
+    all_members = list((await db.execute(member_stmt)).scalars().all())
+    active_members = [m for m in all_members if m.status == "active"]
+    N = len(active_members)
+
+    existing_stmt = (
+        select(ChoreAssignment)
+        .join(Chore, ChoreAssignment.chore_id == Chore.id)
+        .where(
+            Chore.household_id == household_id,
+            ChoreAssignment.week_start_date == week_start_date,
+        )
+    )
+    existing_assignments = list((await db.execute(existing_stmt)).scalars().all())
+    assigned_chore_ids = {a.chore_id for a in existing_assignments}
+
+    created_any = False
+    newly_assigned: list[tuple[uuid.UUID, str]] = []
+
+    if not is_rotation_active or N == 0:
+        for chore in active_chores:
+            if chore.id not in assigned_chore_ids:
+                db.add(
+                    ChoreAssignment(
+                        chore_id=chore.id,
+                        member_id=None,
+                        week_start_date=week_start_date,
+                        status="pending",
+                    )
+                )
+                created_any = True
+    else:
+        chore_to_member = partition_chores_lpt(active_chores, active_members, week_start_date)
+        for chore in active_chores:
+            if chore.id not in assigned_chore_ids:
+                assigned_member_id = chore_to_member.get(chore.id)
+                db.add(
+                    ChoreAssignment(
+                        chore_id=chore.id,
+                        member_id=assigned_member_id,
+                        week_start_date=week_start_date,
+                        status="pending",
+                    )
+                )
+                created_any = True
+                if assigned_member_id:
+                    newly_assigned.append((assigned_member_id, chore.title))
+
+    if created_any:
+        if newly_assigned:
+            uow.record_push(
+                [
+                    PushTarget(kind="chore_assignment", member_id=mem_id, chore_title=title)
+                    for mem_id, title in newly_assigned
+                ]
+            )
+        await uow.commit()
+        db.expire_all()
+
+    return await _load_week_assignments(db, household_id, week_start_date)
+
+
 # --- Chore Template CRUD Operations ---
 
 
@@ -229,10 +234,11 @@ async def list_chores(
 
 
 async def create_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     data: ChoreCreate,
 ) -> Chore:
+    db = uow.session
     chore = Chore(
         household_id=household_id,
         title=data.title,
@@ -242,10 +248,9 @@ async def create_chore(
         is_active=True,
     )
     db.add(chore)
-    await db.commit()
-    await db.refresh(chore)
+    await uow.flush()
 
-    # Auto-provision assignment for the active current week using lowest current cumulative-weight bucket
+    # Auto-provision assignment for the active current week atomically in the same UnitOfWork
     household = await db.get(Household, chore.household_id)
     tz_name = household.timezone if household else None
     week_start_date = get_current_week_start(tz_name=tz_name)
@@ -281,26 +286,34 @@ async def create_chore(
             )[1]
             assigned_member_id = chosen_member.id
 
-    new_assignment = ChoreAssignment(
-        chore_id=chore.id,
-        member_id=assigned_member_id,
-        week_start_date=week_start_date,
-        status="pending",
+    db.add(
+        ChoreAssignment(
+            chore_id=chore.id,
+            member_id=assigned_member_id,
+            week_start_date=week_start_date,
+            status="pending",
+        )
     )
-    db.add(new_assignment)
-    await db.commit()
+    await uow.flush()
+    await db.refresh(chore)
 
+    push_targets: tuple[PushTarget, ...] = ()
     if assigned_member_id is not None:
-        from app.services.push_service import notify_member_chore_assignment
-        await notify_member_chore_assignment(
-            db=db, member_id=assigned_member_id, chore_title=chore.title
+        push_targets = (
+            PushTarget(
+                kind="chore_assignment",
+                member_id=assigned_member_id,
+                chore_title=chore.title,
+            ),
         )
 
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=chore.household_id,
         event="CHORE_UPDATED",
-        data={"action": "created", "chore": ChoreOut.model_validate(chore).model_dump(mode="json")},
+        payload={"action": "created", "chore": ChoreOut.model_validate(chore).model_dump(mode="json")},
+        push_targets=push_targets,
     )
+    await uow.commit()
     return chore
 
 
@@ -321,11 +334,12 @@ async def get_chore(
 
 
 async def update_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     chore_id: uuid.UUID,
     data: ChoreUpdate,
 ) -> Chore:
+    db = uow.session
     chore = await get_chore(db, household_id, chore_id)
 
     if data.title is not None:
@@ -339,57 +353,59 @@ async def update_chore(
     if data.is_active is not None:
         chore.is_active = data.is_active
 
-    await db.commit()
+    await uow.flush()
     await db.refresh(chore)
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=chore.household_id,
         event="CHORE_UPDATED",
-        data={"action": "updated", "chore": ChoreOut.model_validate(chore).model_dump(mode="json")},
+        payload={"action": "updated", "chore": ChoreOut.model_validate(chore).model_dump(mode="json")},
     )
+    await uow.commit()
     return chore
 
 
 async def delete_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     chore_id: uuid.UUID,
 ) -> None:
+    db = uow.session
     chore = await get_chore(db, household_id, chore_id)
     await db.delete(chore)
-    await db.commit()
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "deleted", "chore_id": str(chore_id)},
+        payload={"action": "deleted", "chore_id": str(chore_id)},
     )
+    await uow.commit()
 
 
 # --- Assignment Operations ---
 
 
 async def get_weekly_assignments(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     week_start_date: Optional[date] = None,
 ) -> list[ChoreAssignment]:
     tz_name: Optional[str] = None
     if week_start_date is None:
-        household = await db.get(Household, household_id)
+        household = await uow.session.get(Household, household_id)
         tz_name = household.timezone if household else None
     target_date = get_current_week_start(week_start_date, tz_name=tz_name)
     return await get_or_generate_weekly_assignments(
-        db=db,
+        uow=uow,
         household_id=household_id,
         week_start_date=target_date,
     )
 
 
 async def get_up_for_grabs_chores(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     week_start_date: Optional[date] = None,
 ) -> list[ChoreAssignment]:
-    assignments = await get_weekly_assignments(db, household_id, week_start_date)
+    assignments = await get_weekly_assignments(uow, household_id, week_start_date)
     up_for_grabs: list[ChoreAssignment] = []
     for a in assignments:
         if a.status == "pending":
@@ -401,11 +417,12 @@ async def get_up_for_grabs_chores(
 
 
 async def claim_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     assignment_id: uuid.UUID,
     member_id: uuid.UUID,
 ) -> ChoreAssignment:
+    db = uow.session
     stmt = (
         select(ChoreAssignment)
         .join(Chore, ChoreAssignment.chore_id == Chore.id)
@@ -414,8 +431,7 @@ async def claim_chore(
             Chore.household_id == household_id,
         )
     )
-    res = await db.execute(stmt)
-    assignment = res.scalar_one_or_none()
+    assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
@@ -428,23 +444,25 @@ async def claim_chore(
             raise ChoreValidationError("Cannot claim a chore assigned to an active member")
 
     assignment.member_id = member_id
-    await db.commit()
+    await uow.flush()
     await db.refresh(assignment)
     await _attach_duty_counts(db, [assignment])
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "claimed", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
+        payload={"action": "claimed", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
     )
+    await uow.commit()
     return assignment
 
 
 async def unclaim_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     assignment_id: uuid.UUID,
     current_member: Member,
 ) -> ChoreAssignment:
+    db = uow.session
     stmt = (
         select(ChoreAssignment)
         .join(Chore, ChoreAssignment.chore_id == Chore.id)
@@ -453,8 +471,7 @@ async def unclaim_chore(
             Chore.household_id == household_id,
         )
     )
-    res = await db.execute(stmt)
-    assignment = res.scalar_one_or_none()
+    assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
@@ -472,23 +489,25 @@ async def unclaim_chore(
         raise ChorePermissionError("Only assigned member or admin can unclaim this chore")
 
     assignment.member_id = None
-    await db.commit()
+    await uow.flush()
     await db.refresh(assignment)
     await _attach_duty_counts(db, [assignment])
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "unclaimed", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
+        payload={"action": "unclaimed", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
     )
+    await uow.commit()
     return assignment
 
 
 async def complete_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     assignment_id: uuid.UUID,
     current_member: Member,
 ) -> ChoreAssignment:
+    db = uow.session
     stmt = (
         select(ChoreAssignment)
         .join(Chore, ChoreAssignment.chore_id == Chore.id)
@@ -497,8 +516,7 @@ async def complete_chore(
             Chore.household_id == household_id,
         )
     )
-    res = await db.execute(stmt)
-    assignment = res.scalar_one_or_none()
+    assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
@@ -512,23 +530,25 @@ async def complete_chore(
     assignment.completed_at = datetime.now(timezone.utc)
     assignment.completed_by_member_id = current_member.id
 
-    await db.commit()
+    await uow.flush()
     await db.refresh(assignment)
     await _attach_duty_counts(db, [assignment])
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "completed", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
+        payload={"action": "completed", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
     )
+    await uow.commit()
     return assignment
 
 
 async def uncomplete_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     assignment_id: uuid.UUID,
     current_member: Member,
 ) -> ChoreAssignment:
+    db = uow.session
     stmt = (
         select(ChoreAssignment)
         .join(Chore, ChoreAssignment.chore_id == Chore.id)
@@ -537,8 +557,7 @@ async def uncomplete_chore(
             Chore.household_id == household_id,
         )
     )
-    res = await db.execute(stmt)
-    assignment = res.scalar_one_or_none()
+    assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
@@ -549,24 +568,26 @@ async def uncomplete_chore(
     assignment.completed_at = None
     assignment.completed_by_member_id = None
 
-    await db.commit()
+    await uow.flush()
     await db.refresh(assignment)
     await _attach_duty_counts(db, [assignment])
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "uncompleted", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
+        payload={"action": "uncompleted", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
     )
+    await uow.commit()
     return assignment
 
 
 async def reassign_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     assignment_id: uuid.UUID,
     current_member: Member,
     target_member_id: uuid.UUID,
 ) -> ChoreAssignment:
+    db = uow.session
     stmt = (
         select(ChoreAssignment)
         .join(Chore, ChoreAssignment.chore_id == Chore.id)
@@ -575,8 +596,7 @@ async def reassign_chore(
             Chore.household_id == household_id,
         )
     )
-    res = await db.execute(stmt)
-    assignment = res.scalar_one_or_none()
+    assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
@@ -598,28 +618,33 @@ async def reassign_chore(
     chore_title = assignment.chore.title if assignment.chore else "Chore"
     assignment.member_id = target_member_id
 
-    await db.commit()
+    await uow.flush()
     await db.refresh(assignment)
     await _attach_duty_counts(db, [assignment])
-    from app.services.push_service import notify_member_chore_assignment
-    await notify_member_chore_assignment(
-        db=db, member_id=target_member_id, chore_title=chore_title
-    )
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "reassigned", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
+        payload={"action": "reassigned", "assignment": ChoreAssignmentOut.model_validate(assignment).model_dump(mode="json")},
+        push_targets=(
+            PushTarget(
+                kind="chore_assignment",
+                member_id=target_member_id,
+                chore_title=chore_title,
+            ),
+        ),
     )
+    await uow.commit()
     return assignment
 
 
 async def swap_chore(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     assignment_id: uuid.UUID,
     current_member: Member,
     data: ChoreSwapRequest,
 ) -> ChoreAssignment:
+    db = uow.session
     if assignment_id == data.target_assignment_id:
         raise ChoreValidationError("Cannot swap an assignment with itself")
 
@@ -631,8 +656,7 @@ async def swap_chore(
             Chore.household_id == household_id,
         )
     )
-    res1 = await db.execute(stmt1)
-    assignment1 = res1.scalar_one_or_none()
+    assignment1 = (await db.execute(stmt1)).scalar_one_or_none()
     if not assignment1:
         raise ChoreNotFoundError("Source chore assignment not found in this household")
 
@@ -644,8 +668,7 @@ async def swap_chore(
             Chore.household_id == household_id,
         )
     )
-    res2 = await db.execute(stmt2)
-    assignment2 = res2.scalar_one_or_none()
+    assignment2 = (await db.execute(stmt2)).scalar_one_or_none()
     if not assignment2:
         raise ChoreNotFoundError("Target chore assignment not found in this household")
 
@@ -676,40 +699,43 @@ async def swap_chore(
 
     assignment1.member_id, assignment2.member_id = assignment2.member_id, assignment1.member_id
 
-    swap_log = ChoreLog(
-        assignment_id=assignment1.id,
-        actor_member_id=current_member.id,
-        log_type="swap",
-        note=f"Swapped '{title1}' ({orig1_label}) with '{title2}' ({orig2_label})",
+    db.add(
+        ChoreLog(
+            assignment_id=assignment1.id,
+            actor_member_id=current_member.id,
+            log_type="swap",
+            note=f"Swapped '{title1}' ({orig1_label}) with '{title2}' ({orig2_label})",
+        )
     )
-    db.add(swap_log)
 
-    await db.commit()
+    await uow.flush()
     await db.refresh(assignment1)
     await db.refresh(assignment2)
     await _attach_duty_counts(db, [assignment1, assignment2])
 
     a1_payload = ChoreAssignmentOut.model_validate(assignment1).model_dump(mode="json")
     a2_payload = ChoreAssignmentOut.model_validate(assignment2).model_dump(mode="json")
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={
+        payload={
             "action": "swapped",
             "assignment": a1_payload,
             "assignments": [a1_payload, a2_payload],
         },
     )
+    await uow.commit()
     return assignment1
 
 
 async def log_duty(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household_id: uuid.UUID,
     assignment_id: uuid.UUID,
     current_member: Member,
     data: ChoreLogCreate,
 ) -> ChoreLog:
+    db = uow.session
     stmt = (
         select(ChoreAssignment)
         .join(Chore, ChoreAssignment.chore_id == Chore.id)
@@ -718,8 +744,7 @@ async def log_duty(
             Chore.household_id == household_id,
         )
     )
-    res = await db.execute(stmt)
-    assignment = res.scalar_one_or_none()
+    assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
@@ -737,13 +762,14 @@ async def log_duty(
         note=data.note,
     )
     db.add(chore_log)
-    await db.commit()
+    await uow.flush()
     await db.refresh(chore_log)
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "logged", "log": ChoreLogOut.model_validate(chore_log).model_dump(mode="json")},
+        payload={"action": "logged", "log": ChoreLogOut.model_validate(chore_log).model_dump(mode="json")},
     )
+    await uow.commit()
     return chore_log
 
 
@@ -760,8 +786,7 @@ async def get_chore_logs(
             Chore.household_id == household_id,
         )
     )
-    res = await db.execute(stmt)
-    assignment = res.scalar_one_or_none()
+    assignment = (await db.execute(stmt)).scalar_one_or_none()
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
@@ -778,9 +803,10 @@ async def get_chore_logs(
 
 
 async def activate_chore_rotation(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household: Union[Household, uuid.UUID],
 ) -> list[ChoreAssignment]:
+    db = uow.session
     household_obj = await _resolve_household(db, household)
     household_id = household_obj.id
     household_obj.chore_rotation_active = True
@@ -820,62 +846,46 @@ async def activate_chore_rotation(
         if chore.id in assigned_chore_map:
             assignment = assigned_chore_map[chore.id]
             if assignment.status == "pending":
+                previous_member_id = assignment.member_id
                 assignment.member_id = target_member_id
-                if target_member_id:
+                if target_member_id and target_member_id != previous_member_id:
                     newly_assigned.append((target_member_id, chore.title))
         else:
-            new_assignment = ChoreAssignment(
-                chore_id=chore.id,
-                member_id=target_member_id,
-                week_start_date=week_start_date,
-                status="pending",
+            db.add(
+                ChoreAssignment(
+                    chore_id=chore.id,
+                    member_id=target_member_id,
+                    week_start_date=week_start_date,
+                    status="pending",
+                )
             )
-            db.add(new_assignment)
             if target_member_id:
                 newly_assigned.append((target_member_id, chore.title))
 
-    await db.commit()
-
-    from app.services.push_service import notify_member_chore_assignment
-    for mem_id, title in newly_assigned:
-        await notify_member_chore_assignment(db=db, member_id=mem_id, chore_title=title)
-
-    await ws_manager.broadcast(
+    push_targets = tuple(
+        PushTarget(kind="chore_assignment", member_id=mem_id, chore_title=title)
+        for mem_id, title in newly_assigned
+    )
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_ROTATION_CHANGED",
-        data={"household_id": str(household_id), "chore_rotation_active": True},
+        payload={"household_id": str(household_id), "chore_rotation_active": True},
     )
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "rotation_activated"},
+        payload={"action": "rotation_activated"},
+        push_targets=push_targets,
     )
-
-    res_stmt = (
-        select(ChoreAssignment)
-        .options(
-            selectinload(ChoreAssignment.member),
-            selectinload(ChoreAssignment.chore),
-            selectinload(ChoreAssignment.completed_by_member),
-        )
-        .execution_options(populate_existing=True)
-        .join(Chore, ChoreAssignment.chore_id == Chore.id)
-        .where(
-            Chore.household_id == household_id,
-            ChoreAssignment.week_start_date == week_start_date,
-        )
-        .order_by(Chore.created_at.asc(), Chore.id.asc())
-    )
-    final_res = await db.execute(res_stmt)
-    assignments = list(final_res.scalars().all())
-    await _attach_duty_counts(db, assignments)
-    return assignments
+    await uow.commit()
+    return await _load_week_assignments(db, household_id, week_start_date)
 
 
 async def deactivate_chore_rotation(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household: Union[Household, uuid.UUID],
 ) -> list[ChoreAssignment]:
+    db = uow.session
     household_obj = await _resolve_household(db, household)
     household_id = household_obj.id
     household_obj.chore_rotation_active = False
@@ -894,44 +904,25 @@ async def deactivate_chore_rotation(
     for assignment in pending_assignments:
         assignment.member_id = None
 
-    await db.commit()
-
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_ROTATION_CHANGED",
-        data={"household_id": str(household_id), "chore_rotation_active": False},
+        payload={"household_id": str(household_id), "chore_rotation_active": False},
     )
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "rotation_deactivated"},
+        payload={"action": "rotation_deactivated"},
     )
-
-    res_stmt = (
-        select(ChoreAssignment)
-        .options(
-            selectinload(ChoreAssignment.member),
-            selectinload(ChoreAssignment.chore),
-            selectinload(ChoreAssignment.completed_by_member),
-        )
-        .execution_options(populate_existing=True)
-        .join(Chore, ChoreAssignment.chore_id == Chore.id)
-        .where(
-            Chore.household_id == household_id,
-            ChoreAssignment.week_start_date == week_start_date,
-        )
-        .order_by(Chore.created_at.asc(), Chore.id.asc())
-    )
-    final_res = await db.execute(res_stmt)
-    assignments = list(final_res.scalars().all())
-    await _attach_duty_counts(db, assignments)
-    return assignments
+    await uow.commit()
+    return await _load_week_assignments(db, household_id, week_start_date)
 
 
 async def reshuffle_chore_rotation(
-    db: AsyncSession,
+    uow: UnitOfWork,
     household: Union[Household, uuid.UUID],
 ) -> list[ChoreAssignment]:
+    db = uow.session
     household_obj = await _resolve_household(db, household)
     household_id = household_obj.id
     if not household_obj.chore_rotation_active:
@@ -980,49 +971,31 @@ async def reshuffle_chore_rotation(
                 if target_member_id and target_member_id != previous_member_id:
                     newly_assigned.append((target_member_id, chore.title))
         else:
-            new_assignment = ChoreAssignment(
-                chore_id=chore.id,
-                member_id=target_member_id,
-                week_start_date=week_start_date,
-                status="pending",
+            db.add(
+                ChoreAssignment(
+                    chore_id=chore.id,
+                    member_id=target_member_id,
+                    week_start_date=week_start_date,
+                    status="pending",
+                )
             )
-            db.add(new_assignment)
             if target_member_id:
                 newly_assigned.append((target_member_id, chore.title))
 
-    await db.commit()
-
-    from app.services.push_service import notify_member_chore_assignment
-    for mem_id, title in newly_assigned:
-        await notify_member_chore_assignment(db=db, member_id=mem_id, chore_title=title)
-
-    await ws_manager.broadcast(
+    push_targets = tuple(
+        PushTarget(kind="chore_assignment", member_id=mem_id, chore_title=title)
+        for mem_id, title in newly_assigned
+    )
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_ROTATION_CHANGED",
-        data={"household_id": str(household_id), "chore_rotation_active": is_active},
+        payload={"household_id": str(household_id), "chore_rotation_active": is_active},
     )
-    await ws_manager.broadcast(
+    uow.record_ws(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "rotation_reshuffled"},
+        payload={"action": "rotation_reshuffled"},
+        push_targets=push_targets,
     )
-
-    res_stmt = (
-        select(ChoreAssignment)
-        .options(
-            selectinload(ChoreAssignment.member),
-            selectinload(ChoreAssignment.chore),
-            selectinload(ChoreAssignment.completed_by_member),
-        )
-        .execution_options(populate_existing=True)
-        .join(Chore, ChoreAssignment.chore_id == Chore.id)
-        .where(
-            Chore.household_id == household_id,
-            ChoreAssignment.week_start_date == week_start_date,
-        )
-        .order_by(Chore.created_at.asc(), Chore.id.asc())
-    )
-    final_res = await db.execute(res_stmt)
-    assignments = list(final_res.scalars().all())
-    await _attach_duty_counts(db, assignments)
-    return assignments
+    await uow.commit()
+    return await _load_week_assignments(db, household_id, week_start_date)

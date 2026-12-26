@@ -270,7 +270,7 @@ async def test_swap_writes_audit_log_dual_broadcast_and_enforces_guards(
     )
 
     # Valid swap writes log_type='swap' and broadcasts both assignment and assignments[]
-    with patch("app.services.chore_service.ws_manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+    with patch("app.events.ws_manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
         ok = await client.post(
             f"/api/v1/chores/assignments/{alice_a['id']}/swap",
             headers={"Authorization": f"Bearer {alice_token}"},

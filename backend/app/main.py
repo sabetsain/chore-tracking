@@ -1,11 +1,14 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.database import engine
+from app.events import drain_background_tasks
+from app.exceptions import DomainError
 from app.routers import appliances, auth, chores, households, members, push
 from app.websocket import router as websocket_router
 
@@ -19,6 +22,7 @@ if not logging.getLogger().handlers:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     yield
+    await drain_background_tasks()
     await engine.dispose()
 
 
@@ -28,6 +32,16 @@ app = FastAPI(
     description="API for shared household chore & appliance coordination",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(DomainError)
+async def domain_error_handler(_: Request, exc: DomainError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.message, "code": exc.code, "details": exc.details},
+        headers=exc.headers,
+    )
+
 
 app.add_middleware(
     CORSMiddleware,

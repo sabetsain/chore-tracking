@@ -374,3 +374,65 @@ def test_appliance_push_payload_includes_id_and_to_state():
     assert p2["data"]["appliance_id"] == str(app_id)
     assert p2["data"]["to_state"] == "needs_attention"
 
+
+@pytest.mark.asyncio
+async def test_dispatch_push_isolated_batches_410_cleanup(db_session: AsyncSession):
+    from pywebpush import WebPushException
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.events import PushTarget, dispatch_push_isolated
+
+    hh, mem = await create_test_member_and_household(db_session)
+    db_session.add_all(
+        [
+            PushSubscription(
+                member_id=mem.id,
+                household_id=hh.id,
+                endpoint="https://push.test/expired-1",
+                p256dh_key="k1",
+                auth_key="a1",
+            ),
+            PushSubscription(
+                member_id=mem.id,
+                household_id=hh.id,
+                endpoint="https://push.test/valid-1",
+                p256dh_key="k2",
+                auth_key="a2",
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    def fake_webpush(subscription_info, **kwargs):
+        if "expired-1" in subscription_info["endpoint"]:
+            resp = MagicMock()
+            resp.status_code = 410
+            raise WebPushException("Gone", response=resp)
+        return True
+
+    test_factory = async_sessionmaker(
+        bind=db_session.bind, class_=AsyncSession, expire_on_commit=False
+    )
+
+    with patch.object(settings, "VAPID_PRIVATE_KEY", "priv"), \
+         patch.object(settings, "VAPID_PUBLIC_KEY", "pub"), \
+         patch("app.services.push_service.webpush", side_effect=fake_webpush):
+        await dispatch_push_isolated(
+            (
+                PushTarget(
+                    kind="appliance_clean",
+                    household_id=hh.id,
+                    appliance_name="Washer",
+                    to_state="empty",
+                ),
+            ),
+            session_factory=test_factory,
+        )
+
+    hh_id = hh.id
+    db_session.expire_all()
+    remaining = (
+        await db_session.execute(select(PushSubscription).where(PushSubscription.household_id == hh_id))
+    ).scalars().all()
+    assert [s.endpoint for s in remaining] == ["https://push.test/valid-1"]
+
+

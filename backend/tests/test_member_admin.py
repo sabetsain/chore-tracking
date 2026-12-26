@@ -328,8 +328,9 @@ async def test_delete_member_self_deletion_rejected(client: AsyncClient):
 async def test_delete_last_admin_rejected_and_second_admin_allowed(
     client: AsyncClient, db_session: AsyncSession
 ):
+    from app.events import InMemoryWebSocketPublisher, UnitOfWork
+    from app.exceptions import MemberValidationError
     from app.services import household_service
-    from app.services.household_service import MemberValidationError
 
     create_res = await client.post(
         "/api/v1/households",
@@ -341,9 +342,10 @@ async def test_delete_last_admin_rejected_and_second_admin_allowed(
     invite_code = create_res.json()["household"]["invite_code"]
 
     # Direct service guard when actor_member_id is omitted
+    uow = UnitOfWork(session=db_session, publisher=InMemoryWebSocketPublisher())
     with pytest.raises(MemberValidationError, match="last admin"):
         await household_service.delete_member(
-            db=db_session,
+            uow=uow,
             household_id=hh_id,
             member_id=admin1_id,
         )
@@ -396,7 +398,7 @@ async def test_regenerate_invite_code_broadcasts_ws_event(client: AsyncClient):
     token = hh.json()["access_token"]
     hh_id = hh.json()["household"]["id"]
 
-    with patch("app.services.household_service.ws_manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+    with patch("app.events.ws_manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
         res = await client.patch(
             "/api/v1/households/invite-code",
             headers={"Authorization": f"Bearer {token}"},
