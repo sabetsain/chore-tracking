@@ -1,20 +1,24 @@
 # Household Coordination App — Future Features & Product Roadmap
 
-> **Document Version**: 1.1.0  
-> **Status**: Living Architectural Specification & Feature Catalog  
-> **Companion Document**: [`DESIGN.md`](file:///Users/sebastianmcconnell/Projects/chores/DESIGN.md) (Luxury Editorial Stationery Design System)  
-> **Target Scope**: Next-generation capabilities, specialized domestic modules, culinary intelligence, ambient multiplayer presence, and hardware integrations  
+> **Document Version**: 1.2.0  
+> **Status**: Non-Binding Exploratory Feature Catalog (Deferred Behind Architectural Hardening)  
+> **Governing Intent**: [`INTENT.md`](./INTENT.md) (Canonical Product & Engineering North Star)  
+> **Companion Documents**: [`DESIGN.md`](./DESIGN.md) (Warm Minimalist Functionalism Design System), [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) (Active Hardening Plan)  
+> **Target Scope**: Exploratory future capabilities for consideration only after core Chores + Appliances hardening is complete  
+
+> [!IMPORTANT]
+> Per [`INTENT.md`](./INTENT.md), **Phases 2–5 below are non-binding future explorations**, not active commitments. Immediate priority is **hardening the core domestic utility** (Chores + Appliances) per [`docs/architecture-review-report.md`](./docs/architecture-review-report.md). Any capability promoted from this catalog in the future must be adapted to **Warm Minimalist Functionalism** ([`DESIGN.md`](./DESIGN.md)) rather than skeuomorphic stationery (no ruled lines, washi-taped Polaroids, or notebook clutter), and Phase 5 (IoT / Ambient Hardware) is deferred indefinitely in favor of human-in-the-loop confirmation and run timers.
 
 ---
 
 ## 1. Executive Roadmap Vision & Philosophy
 
-The **Household Coordination App** exists to make shared domestic living frictionless, equitable, and transparent while preserving a tactile, warm aesthetic. As the platform evolves beyond the MVP foundation, future capabilities are guided by four architectural pillars:
+The **Household Coordination App** exists to make shared domestic living frictionless, equitable, and calm for trusted households. If and when the platform expands beyond its hardened core utility, exploratory ideas in this catalog are guided by four principles:
 
 1. **Zero-Friction Domestic Physics**: Minimizing clicks, avoiding unnecessary manual state tagging, and letting the application adapt to how real households operate.
-2. **Deep Customizability with High-Craft Defaults**: Empowering households with custom appliances, arbitrary state machines, and flexible duty schedules without forcing complexity on simple setups.
-3. **Local-First & Ambient Hardware First**: Treating appliances and living spaces as physical environments that bridge seamlessly with e-ink displays, smart sensors, and local network automation.
-4. **Communal Warmth & The Internet as a Bench**: Treating domestic software not as a sterile, corporate task tracker, but as a digital third place and kitchen-table bench—an unhurried, shared space with ambient multiplayer co-presence, tactile collective artifacts, and joyful micro-interactions.
+2. **Deep Customizability with High-Craft Defaults**: Empowering households with custom appliances and flexible duty schedules without forcing complexity on simple setups.
+3. **Local-First & Self-Hosted Simplicity**: Staying single-node friendly and self-hosted without cloud lock-in or heavy operational overhead.
+4. **Communal Warmth Without Clutter**: Treating domestic software not as a sterile, corporate task tracker, but as a calm, inviting shared space—expressed through Warm Minimalist Functionalism ([`DESIGN.md`](./DESIGN.md)).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -277,10 +281,11 @@ An open, shared interactive canvas integrated into the left page spread or an am
 
 | Feature Phase | Name | Target Capabilities | Status |
 | :--- | :--- | :--- | :--- |
-| **Phase 1** | **Custom Appliance Engine** | Linear cycle step builder (2-5 slots), canonical state stamps, timer duration picker with mandatory human confirmation, cycle abort & edit safeguards. | **Completed (OpenSpec change: `custom-appliance-engine`)** |
-| **Phase 2** | **Culinary & Smart Pantry Engine** | Pantry inventory, 1-tap `LOW` / `OUT` stamps, dinner duty recipe suggestions, local store API price estimation. | **Next Priority (Spec in Section 5)** |
-| **Phase 3** | **The Digital Kitchen Bench** | Ambient multiplayer co-presence, communal fridge magnet graffito, kettle bell, gratitude wax seals, milestone bead string. | **Planned (Spec in Section 6)** |
-| **Phase 4** | **Chore Bounties & Proof** | Subtasks, Polaroid photo receipts, karma ledger, vacation rebalancing. | **Backlog (Spec in Section 3)** |
-| **Phase 5** | **Ambient Hardware & E-Ink IoT** | Home Assistant MQTT bridge, ESP32 e-ink fridge display firmware, smart plug auto-sensing. | **Backlog (Spec in Section 4)** |
+| **Phase 0 (Active)** | **Architectural Hardening & Debt Remediation** | Fix data-integrity cascades, last-admin guard, duplicate-step deadlock, missing `GET /members` & `duty_instances_count`, `sw.js` push + server-side timer alerts, `UnitOfWork`, unified audio, and `DESIGN.md` compliance (`docs/architecture-review-report.md`). | **Active Priority (Required before any expansion per `INTENT.md`)** |
+| **Phase 1** | **Custom Appliance Engine** | Linear cycle step builder (2–5 slots), canonical state stamps, timer duration picker with mandatory human confirmation, cycle abort & edit safeguards. | **Completed (OpenSpec change: `custom-appliance-engine`)** |
+| **Phase 2** | **Culinary & Smart Pantry Engine** | Pantry inventory, 1-tap `LOW` / `OUT` stamps, dinner duty recipe suggestions, local store API price estimation. | **Deferred Exploration (Spec in Section 5; must adapt to `DESIGN.md`)** |
+| **Phase 3** | **The Digital Kitchen Bench** | Ambient multiplayer co-presence, communal notes/gestures, kettle bell, gratitude seals, milestone tracker. | **Deferred Exploration (Spec in Section 6; must adapt to `DESIGN.md`)** |
+| **Phase 4** | **Chore Bounties & Proof** | Subtasks, photo proof receipts, karma ledger, vacation rebalancing. | **Deferred Exploration (Spec in Section 3; must adapt to `DESIGN.md`)** |
+| **Phase 5** | **Ambient Hardware & E-Ink IoT** | Home Assistant MQTT bridge, ESP32 e-ink fridge display firmware, smart plug auto-sensing. | **Explicitly Deferred Indefinitely (Out of current scope per `INTENT.md`)** |
 
 ---

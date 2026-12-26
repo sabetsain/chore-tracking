@@ -1,6 +1,7 @@
 # Household Coordination App — Design System Specification
 
 > **Status**: Living Design System Specification (Rooted in UX & Graphic Design Principles)  
+> **Governing Intent**: [`INTENT.md`](./INTENT.md)  
 > **Philosophy**: Warm Minimalist Functionalism with Playful Geometric Tactility  
 > **Key Influences**: Don Norman & IxDF (Interaction Design & Affordance Psychology), Dieter Rams (Functionalism), Naoto Fukasawa (Instinctive Design), Josef Müller-Brockmann (Swiss Grid & Negative Space), Phillips Print & NotR (Community of Marks & Domestic Motion)  
 > **Target Platform**: Responsive Web & Mobile PWA (iOS / Android / Desktop / Kitchen Kiosk)  
@@ -213,7 +214,7 @@ Every interactive button must visibly report its state to eliminate user hesitat
 ### 5.3 Fitts's Law & Touch Ergonomics
 - **Full-Width Bottom Rails**: On appliance and chore cards, the primary action button spans the full width of the card's lower boundary (`w-full`, `min-h-[46px]`), positioning the tap target within effortless mobile thumb sweep range.
 - **Hierarchy of Actions**:
-  - **Primary Action**: Solid filled button using the semantic accent (e.g. Terracotta `#C25E3E` for active cycles, Sage `#436A54` for completions).
+  - **Primary Action**: Solid filled button using the semantic accent (e.g. Refined Slate Navy `#28415C` for active cycles and primary actions, Earthy Sage Green `#3E6B52` for completions).
   - **Secondary Action**: Outlined stone button (`border border-border-stone text-ink-primary hover:bg-canvas-bg`) for history views, duty swaps, or details.
   - **Destructive Action**: Muted Crimson outline with a confirmation modal barrier to avoid irreversible domestic errors.
 - **Clear Physical Verbs**: Buttons never use vague labels ("Submit", "OK", "Action"). They employ real-world domestic verbs: *"Start Cycle"*, *"Mark Clean"*, *"Mark Emptied"*, *"Claim Duty"*, *"Complete Chore"*.
@@ -255,7 +256,7 @@ Typography serves as the primary navigation and structure of the app:
 └─────────────────┴──────────────────────┴─────────────┴──────────────────────┘
 ```
 
-- **Numbers & Counters**: Always render durations, wattages, dates, and scores with **tabular figures** (`font-variant-numeric: tabular-nums`) to prevent horizontal jitter when values update in real time.
+- **Numbers & Counters**: Always render durations, dates, and scores with **tabular figures** (`font-variant-numeric: tabular-nums`) to prevent horizontal jitter when values update in real time.
 - **Case Sensitivity**: Headings use natural Title Case; stamps and status codes use uppercase with generous letter-spacing (`tracking-wider` / `+0.08em`).
 - **Complete Retirement**: Fully retire `Fraunces` serif and `Caveat` handwriting script to achieve a modern, contemporary, high-legibility interface.
 

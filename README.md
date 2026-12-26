@@ -1,6 +1,8 @@
 # Household Coordination App 🏠
 
-A self-hosted, mobile-first progressive web application (PWA) designed for shared households and roommates to coordinate chores, track shared appliance status (Dishwasher, Washer, Dryer), handle duty rotations, and provide instant notifications without friction.
+A self-hosted, mobile-first Progressive Web App (PWA) designed for trusted shared households and roommates to coordinate chores fairly, track shared appliance status, and stay in sync in real time without friction.
+
+> **Canonical Docs**: [`INTENT.md`](./INTENT.md) (Product & Engineering North Star) · [`DESIGN.md`](./DESIGN.md) (Warm Minimalist Design System) · [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) (Current Hardening Plan) · [`ROADMAP.md`](./ROADMAP.md) (Non-Binding Future Explorations)
 
 ---
 
@@ -10,20 +12,18 @@ A self-hosted, mobile-first progressive web application (PWA) designed for share
   - Instant household creation with 6-character alphanumeric invite codes (`e.g., A8K2M9`).
   - Roommates join with a friendly nickname and optional 4-digit PIN. No email verification or passwords required.
   - Quick PIN login & session restoration via JWT tokens stored in localStorage.
-- **🔄 Intelligent Chore Rotation & Tracking**:
-  - **Weekly Round-Robin**: Automatically rotates chores among active roommates each week (anchored to Sunday).
-  - **Hybrid Completion**: Single weekly chores (1-tap complete with actor credit) & continuous duty chores (multiple event logs with notes per week).
-  - **"Up for Grabs" Pool**: Unassigned chores or chores from roommates marked as "Away" are pooled for anyone to claim with a single tap.
-  - **1-to-1 Chore Swaps**: Trade pending chore duties with roommates seamlessly.
-- **🧺 4-State Shared Appliance Tracking**:
-  - Track states for Dishwasher, Washer, Dryer, and custom appliances: `empty` ➔ `dirty` ➔ `running` ➔ `clean_needs_emptying` ➔ `empty`.
-  - Full audit trail logging who changed each state and when.
-  - **IoT Power-Monitoring Webhooks**: Ingest smart plug power data (`power_watts`) to automatically detect cycle start (>50W) and cycle finish (<5W).
+- **🔄 Equitable Chore Rotation & Tracking**:
+  - **Effort-Balanced Weekly Rotation**: Partitions active chores into effort-weighted buckets (LPT algorithm) and rotates them among active roommates each week (anchored to Sunday).
+  - **Hybrid Completion**: Single weekly chores (1-tap reversible check-off with actor credit) & continuous duty chores (multiple timestamped event logs with notes per week).
+  - **"Up for Grabs" Pool & Flexible Overrides**: Unassigned chores or chores from roommates marked as "Away" are pooled for anyone to claim/unclaim, alongside 1-to-1 chore swaps and transient weekly reassignments.
+- **🧺 Custom Linear-Cycle Appliance Tracking**:
+  - Seeded presets (Washer, Dryer, Dishwasher) plus custom household appliances configured as deterministic 2–5 step linear cycles from canonical states (`empty`, `dirty`, `running`, `needs_attention`, `clean`).
+  - **Mandatory Run Timers & Human Confirmation**: Timed cycles alert the household when finished and require explicit human confirmation before advancing to the next state, with cycle abort/reset safeguards and a full state audit trail.
 - **📡 Real-Time Live Sync & Web Push Notifications**:
-  - FastAPI WebSocket manager broadcasts state changes, chore completions, and member status updates across all connected clients in real time.
-  - Standards-compliant Web Push (VAPID) notifications sent when appliances finish cleaning or chores are assigned.
-- **📱 PWA & Mobile First**:
-  - Installable to iOS/Android home screen with service worker support, offline fallback, and touch-optimized UI built with Tailwind CSS & Lucide icons.
+  - FastAPI WebSocket manager broadcasts state changes, chore updates, and member status updates across all connected clients in real time.
+  - Standards-compliant Web Push (VAPID) notifications sent when appliances need attention or chores are assigned.
+- **📱 Warm Minimalist Mobile-First PWA**:
+  - Installable to iOS/Android home screen with service worker support, app icon badging, countertop wake-lock mode, and touch-optimized Warm Minimalist UI ([`DESIGN.md`](./DESIGN.md)).
 
 ---
 
@@ -189,24 +189,33 @@ DATABASE_URL=postgresql+asyncpg://chores:chores_secret@localhost:5433/chores_db
 |---|---|---|
 | `GET` | `/api/v1/chores` | List all household chores |
 | `POST` | `/api/v1/chores` | Create a new chore definition |
+| `GET` | `/api/v1/chores/{id}` | Retrieve a single chore definition |
 | `PATCH` | `/api/v1/chores/{id}` | Update chore title, weight, or active state |
 | `DELETE` | `/api/v1/chores/{id}` | Delete chore definition |
 | `GET` | `/api/v1/chores/assignments` | Get weekly chore assignments (auto-generates rotation) |
+| `POST` | `/api/v1/chores/rotation/activate` | Activate effort-balanced weekly chore rotation |
+| `POST` | `/api/v1/chores/rotation/deactivate` | Pause weekly chore rotation |
+| `POST` | `/api/v1/chores/rotation/reshuffle` | Reshuffle weekly chore buckets |
 | `POST` | `/api/v1/chores/assignments/{id}/complete` | Mark single weekly chore completed |
+| `POST` | `/api/v1/chores/assignments/{id}/uncomplete` | Revert a completed single weekly chore to pending |
 | `POST` | `/api/v1/chores/assignments/{id}/log` | Log continuous duty instance (e.g. emptied trash) |
 | `GET` | `/api/v1/chores/assignments/{id}/logs` | Get activity log entries for duty |
 | `GET` | `/api/v1/chores/up-for-grabs` | List unassigned or away member chores |
 | `POST` | `/api/v1/chores/assignments/{id}/claim` | Claim an up-for-grabs chore |
+| `POST` | `/api/v1/chores/assignments/{id}/unclaim` | Return a claimed chore to the pool |
+| `PATCH` | `/api/v1/chores/assignments/{id}/reassign` | Reassign a weekly chore to another active member |
 | `POST` | `/api/v1/chores/assignments/{id}/swap` | 1-to-1 swap between two pending chore assignments |
 
-### Appliances & IoT
+### Appliances
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/v1/appliances` | List household appliances with current states |
-| `POST` | `/api/v1/appliances` | Register custom appliance |
-| `POST` | `/api/v1/appliances/{id}/state` | Transition appliance state (`empty` ➔ `dirty` ➔ `running` ➔ `clean_needs_emptying`) |
+| `POST` | `/api/v1/appliances` | Register custom appliance with 2–5 linear cycle steps |
+| `GET` | `/api/v1/appliances/{id}` | Retrieve a single appliance |
+| `PUT` | `/api/v1/appliances/{id}` | Update appliance metadata, timer settings, or cycle steps |
+| `POST` | `/api/v1/appliances/{id}/state` | Advance appliance to next linear cycle state (with timer duration when entering `running`) |
+| `POST` | `/api/v1/appliances/{id}/reset` | Abort/reset an active cycle back to `state_step_1` |
 | `GET` | `/api/v1/appliances/{id}/history` | Retrieve full state change audit log |
-| `POST` | `/api/v1/appliances/{id}/sensor-event` | Ingest IoT smart plug power reading (`power_watts`) |
 
 ### Web Push & WebSockets
 | Protocol / Method | Endpoint | Description |
@@ -217,8 +226,8 @@ DATABASE_URL=postgresql+asyncpg://chores:chores_secret@localhost:5433/chores_db
 | `DELETE` | `/api/v1/push/unsubscribe` | Remove browser push subscription |
 
 #### Real-Time WebSocket Events
-- `APPLIANCE_STATE_CHANGED`: Broadcast when appliance state changes (manual or IoT).
-- `CHORE_UPDATED`: Broadcast on chore creation, completion, log, claim, or swap.
+- `APPLIANCE_STATE_CHANGED`: Broadcast when an appliance state transitions or resets.
+- `CHORE_UPDATED`: Broadcast on chore creation, completion, log, claim, unclaim, reassignment, rotation, or swap.
 - `MEMBER_STATUS_CHANGED`: Broadcast when a roommate toggles active/away status.
 
 ---
