@@ -81,6 +81,17 @@ class InMemoryWebSocketPublisher:
 
     async def publish_ws(self, household_id: uuid.UUID, event: str, payload: Any) -> None:
         await ws_manager.broadcast(household_id=household_id, event=event, data=payload)
+        if (
+            event == "MEMBER_STATUS_CHANGED"
+            and isinstance(payload, dict)
+            and payload.get("action") == "deleted"
+            and payload.get("member_id")
+        ):
+            try:
+                member_id = uuid.UUID(str(payload["member_id"]))
+            except ValueError:
+                return
+            await ws_manager.disconnect_member(household_id, member_id, code=4001)
 
     def schedule_push(
         self,

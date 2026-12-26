@@ -98,6 +98,11 @@ export const api = {
 
   listMembers: () => request<Member[]>('/members'),
 
+  createWsTicket: () =>
+    request<{ ticket: string; expires_in?: number }>('/ws/ticket', {
+      method: 'POST',
+    }),
+
   getMe: () => request<MemberMe>('/members/me'),
 
   updateMyStatus: (data: { status: 'active' | 'away'; away_until?: string | null }) =>

@@ -34,7 +34,14 @@ function MainApp() {
   const appliances = useAppliances(), chores = useChores();
   const { members } = useMembers({ enabled: !!member && !!household });
 
-  useHouseholdWebSocket({ householdId: household?.id, token, queryClient: qc, onHouseholdChanged: refreshMe });
+  useHouseholdWebSocket({
+    householdId: household?.id,
+    token,
+    currentMemberId: member?.id,
+    queryClient: qc,
+    onHouseholdChanged: refreshMe,
+    onUnauthorized: logout,
+  });
   useAppBadging(appliances.pendingAttentionCount + chores.myPendingChoresCount);
 
   if (!member || !household) return null;

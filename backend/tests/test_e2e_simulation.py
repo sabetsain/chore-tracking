@@ -87,7 +87,7 @@ async def test_full_roommate_lifecycle_simulation(client: AsyncClient, db_sessio
 
         # Connect WebSocket for Roommate 1
         ws_r1 = MockWebSocket(name="Alex_WS")
-        ws_manager.active_connections[household_id] = {ws_r1}
+        ws_manager.active_connections[household_id] = {ws_r1: uuid.UUID(r1_id)}
 
         # Subscribe Roommate 1 to Web Push
         sub1_res = await client.post(
@@ -138,8 +138,8 @@ async def test_full_roommate_lifecycle_simulation(client: AsyncClient, db_sessio
         # Connect WebSockets for Roommates 2 and 3
         ws_r2 = MockWebSocket(name="Sam_WS")
         ws_r3 = MockWebSocket(name="Jordan_WS")
-        ws_manager.active_connections[household_id].add(ws_r2)
-        ws_manager.active_connections[household_id].add(ws_r3)
+        ws_manager.active_connections[household_id][ws_r2] = uuid.UUID(r2_id)
+        ws_manager.active_connections[household_id][ws_r3] = uuid.UUID(r3_id)
 
         # Register Push Subscriptions for Roommates 2 & 3
         await client.post(

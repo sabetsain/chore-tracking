@@ -2,170 +2,465 @@ import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { useHouseholdWebSocket } from './useHouseholdWebSocket';
+import { api, ApiError } from '../api/client';
+import { Appliance, ChoreAssignment } from '../types';
+
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      createWsTicket: vi.fn(),
+    },
+  };
+});
 
 class MockWebSocket {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  static instances: MockWebSocket[] = [];
+
   url: string;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: ((error: any) => void) | null = null;
-  readyState: number = 0; // CONNECTING
+  onclose: ((event?: { code?: number }) => void) | null = null;
+  onerror: ((error: unknown) => void) | null = null;
+  readyState: number = MockWebSocket.CONNECTING;
+  send = vi.fn();
+  close = vi.fn((code = 1000) => {
+    this.readyState = MockWebSocket.CLOSED;
+    this.onclose?.({ code });
+  });
 
   constructor(url: string) {
     this.url = url;
     MockWebSocket.instances.push(this);
-    setTimeout(() => {
-      this.readyState = 1; // OPEN
-      this.onopen?.();
-    }, 10);
   }
 
-  close() {
-    this.readyState = 3; // CLOSED
-    this.onclose?.();
+  triggerOpen() {
+    this.readyState = MockWebSocket.OPEN;
+    this.onopen?.();
   }
 
-  send(_data: string) {}
+  triggerClose(code = 1006) {
+    this.readyState = MockWebSocket.CLOSED;
+    this.onclose?.({ code });
+  }
 
-  static instances: MockWebSocket[] = [];
+  triggerMessage(data: unknown) {
+    this.onmessage?.({
+      data: typeof data === 'string' ? data : JSON.stringify(data),
+    });
+  }
 }
 
-describe('useHouseholdWebSocket hook', () => {
+const flushPromises = async () => {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+};
+
+describe('useHouseholdWebSocket hook (Iteration 6)', () => {
   let queryClient: QueryClient;
-  let originalWebSocket: any;
+  let originalWebSocket: unknown;
 
   beforeEach(() => {
+    vi.useFakeTimers();
     MockWebSocket.instances = [];
-    originalWebSocket = (global as any).WebSocket;
-    (global as any).WebSocket = MockWebSocket;
+    originalWebSocket = (globalThis as { WebSocket?: unknown }).WebSocket;
+    (globalThis as { WebSocket?: unknown }).WebSocket = MockWebSocket;
+    vi.mocked(api.createWsTicket).mockResolvedValue({ ticket: 'ticket-abc', expires_in: 30 });
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+
     queryClient = new QueryClient({
       defaultOptions: {
-        queries: {
-          retry: false,
-        },
+        queries: { retry: false },
       },
     });
     vi.spyOn(queryClient, 'invalidateQueries');
+    vi.spyOn(queryClient, 'setQueryData');
+    vi.spyOn(queryClient, 'setQueriesData');
   });
 
   afterEach(() => {
-    (global as any).WebSocket = originalWebSocket;
+    (globalThis as { WebSocket?: unknown }).WebSocket = originalWebSocket;
+    vi.useRealTimers();
+    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
-  it('connects to WebSocket endpoint with household_id and token', () => {
+  it('mints a single-use ticket and connects without putting JWT in URL', async () => {
     renderHook(() =>
       useHouseholdWebSocket({
         householdId: 'h-100',
-        token: 'jwt-token-123',
+        token: 'super-secret-jwt',
         queryClient,
       })
     );
+    await flushPromises();
 
-    expect(MockWebSocket.instances.length).toBe(1);
-    expect(MockWebSocket.instances[0].url).toContain('/api/v1/ws/h-100?token=jwt-token-123');
+    expect(api.createWsTicket).toHaveBeenCalledTimes(1);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(MockWebSocket.instances[0].url).toContain('/api/v1/ws/h-100?ticket=ticket-abc');
+    expect(MockWebSocket.instances[0].url).not.toContain('super-secret-jwt');
+    expect(MockWebSocket.instances[0].url).not.toContain('token=');
   });
 
-  it('invalidates appliance queries on APPLIANCE_STATE_CHANGED', async () => {
+  it('stops retrying and calls onUnauthorized on close code 4001', async () => {
+    const onUnauthorized = vi.fn();
     renderHook(() =>
       useHouseholdWebSocket({
         householdId: 'h-100',
-        token: 'jwt-token-123',
+        token: 'jwt',
         queryClient,
+        onUnauthorized,
       })
     );
+    await flushPromises();
 
     const ws = MockWebSocket.instances[0];
-
     act(() => {
-      ws.onmessage?.({
-        data: JSON.stringify({
-          event: 'APPLIANCE_STATE_CHANGED',
-          data: { id: 'app-1', current_state: 'running' },
-        }),
-      });
+      ws.triggerOpen();
+      ws.triggerClose(4001);
     });
 
-    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ['appliances'],
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
     });
+    await flushPromises();
+
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(MockWebSocket.instances).toHaveLength(1);
   });
 
-  it('invalidates chore queries on CHORE_UPDATED', async () => {
+  it('stops retrying without logout on close code 4003', async () => {
+    const onUnauthorized = vi.fn();
     renderHook(() =>
       useHouseholdWebSocket({
         householdId: 'h-100',
-        token: 'jwt-token-123',
+        token: 'jwt',
         queryClient,
+        onUnauthorized,
       })
     );
-
-    const ws = MockWebSocket.instances[0];
+    await flushPromises();
 
     act(() => {
-      ws.onmessage?.({
-        data: JSON.stringify({
-          event: 'CHORE_UPDATED',
-          data: { action: 'completed' },
-        }),
-      });
+      MockWebSocket.instances[0].triggerClose(4003);
     });
 
-    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ['chores'],
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
     });
+    await flushPromises();
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(MockWebSocket.instances).toHaveLength(1);
   });
 
-  it('invalidates member and chore queries on MEMBER_STATUS_CHANGED', async () => {
+  it('stops retrying and calls onUnauthorized when ticket request returns 401', async () => {
+    vi.mocked(api.createWsTicket).mockRejectedValueOnce(new ApiError(401, 'Unauthorized'));
+    const onUnauthorized = vi.fn();
+
     renderHook(() =>
       useHouseholdWebSocket({
         householdId: 'h-100',
-        token: 'jwt-token-123',
+        token: 'expired-jwt',
+        queryClient,
+        onUnauthorized,
+      })
+    );
+    await flushPromises();
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it('uses exponential backoff and resets attempt count on open', async () => {
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
         queryClient,
       })
     );
+    await flushPromises();
+    expect(MockWebSocket.instances).toHaveLength(1);
 
-    const ws = MockWebSocket.instances[0];
+    // Attempt 0 -> 1000ms delay
+    act(() => MockWebSocket.instances[0].triggerClose(1006));
+    await act(async () => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(MockWebSocket.instances).toHaveLength(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    await flushPromises();
+    expect(MockWebSocket.instances).toHaveLength(2);
 
+    // Attempt 1 -> 2000ms delay
+    act(() => MockWebSocket.instances[1].triggerClose(1006));
+    await act(async () => {
+      vi.advanceTimersByTime(1999);
+    });
+    expect(MockWebSocket.instances).toHaveLength(2);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    await flushPromises();
+    expect(MockWebSocket.instances).toHaveLength(3);
+
+    // Opening resets backoff back to 1000ms
     act(() => {
-      ws.onmessage?.({
-        data: JSON.stringify({
-          event: 'MEMBER_STATUS_CHANGED',
-          data: { id: 'm-1', status: 'away' },
-        }),
-      });
+      MockWebSocket.instances[2].triggerOpen();
+      MockWebSocket.instances[2].triggerClose(1006);
     });
-
-    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ['members'],
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
     });
-    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ['chores'],
-    });
+    await flushPromises();
+    expect(MockWebSocket.instances).toHaveLength(4);
   });
 
-  it('calls onHouseholdChanged on INVITE_CODE_REGENERATED', () => {
+  it('invalidates caches and refreshes household on reconnect (hasConnectedOnceRef)', async () => {
     const onHouseholdChanged = vi.fn();
     renderHook(() =>
       useHouseholdWebSocket({
         householdId: 'h-100',
-        token: 'jwt-token-123',
+        token: 'jwt',
         queryClient,
         onHouseholdChanged,
       })
     );
+    await flushPromises();
+
+    // First open does not trigger catch-up invalidation
+    act(() => MockWebSocket.instances[0].triggerOpen());
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+    expect(onHouseholdChanged).not.toHaveBeenCalled();
+
+    // Disconnect + reconnect triggers catch-up
+    act(() => MockWebSocket.instances[0].triggerClose(1006));
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    await flushPromises();
+    act(() => MockWebSocket.instances[1].triggerOpen());
+
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['appliances'] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['chores'] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['members'] });
+    expect(onHouseholdChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends ping every 30s and ignores pong frames', async () => {
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        queryClient,
+      })
+    );
+    await flushPromises();
 
     const ws = MockWebSocket.instances[0];
+    act(() => ws.triggerOpen());
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(ws.send).toHaveBeenCalledWith('ping');
+
+    act(() => ws.triggerMessage('pong'));
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+  });
+
+  it('patches cached appliances via setQueryData and falls back to invalidate when cache is empty', async () => {
+    const initial: Appliance = {
+      id: 'app-1',
+      household_id: 'h-100',
+      name: 'Washer',
+      type: 'washer',
+      current_state: 'empty',
+      state_step_1: 'empty',
+      state_step_2: 'running',
+      state_step_3: 'needs_attention',
+      timer_enabled: true,
+      state_updated_at: new Date().toISOString(),
+    };
+    const updated: Appliance = { ...initial, current_state: 'running' };
+
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        queryClient,
+      })
+    );
+    await flushPromises();
+    const ws = MockWebSocket.instances[0];
+
+    // Cache empty -> invalidate fallback
+    act(() => ws.triggerMessage({ event: 'APPLIANCE_STATE_CHANGED', data: updated }));
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['appliances'] });
+
+    // Cache populated -> patch in place
+    queryClient.setQueryData(['appliances'], [initial]);
+    vi.mocked(queryClient.invalidateQueries).mockClear();
+    act(() => ws.triggerMessage({ event: 'APPLIANCE_STATE_CHANGED', data: updated }));
+
+    expect(queryClient.getQueryData<Appliance[]>(['appliances'])?.[0].current_state).toBe('running');
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+  });
+
+  it('patches keyed chore assignments via setQueriesData and invalidates up-for-grabs', async () => {
+    const baseAssignment: ChoreAssignment = {
+      id: 'asg-1',
+      chore_id: 'ch-1',
+      member_id: 'm-1',
+      week_start_date: '2026-08-24',
+      status: 'pending',
+      chore: {
+        id: 'ch-1',
+        household_id: 'h-100',
+        title: 'Trash',
+        effort_weight: 2,
+        completion_type: 'single_weekly',
+        is_active: true,
+        created_at: new Date().toISOString(),
+      },
+    };
+    const completedAssignment: ChoreAssignment = { ...baseAssignment, status: 'completed' };
+
+    queryClient.setQueryData(['chores', 'assignments', '2026-08-24'], [baseAssignment]);
+
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        queryClient,
+      })
+    );
+    await flushPromises();
 
     act(() => {
-      ws.onmessage?.({
-        data: JSON.stringify({
-          event: 'INVITE_CODE_REGENERATED',
-          data: { household_id: 'h-100', invite_code: 'NEW999' },
-        }),
+      MockWebSocket.instances[0].triggerMessage({
+        event: 'CHORE_UPDATED',
+        data: { action: 'completed', assignment: completedAssignment },
       });
     });
 
+    expect(queryClient.setQueriesData).toHaveBeenCalledWith(
+      { queryKey: ['chores', 'assignments'] },
+      expect.any(Function)
+    );
+    expect(
+      queryClient.getQueryData<ChoreAssignment[]>(['chores', 'assignments', '2026-08-24'])?.[0].status
+    ).toBe('completed');
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['chores', 'up-for-grabs'],
+    });
+  });
+
+  it('handles CHORE_ROTATION_CHANGED, INVITE_CODE_REGENERATED, and MEMBER_STATUS_CHANGED (incl. self-delete logout)', async () => {
+    const onHouseholdChanged = vi.fn();
+    const onUnauthorized = vi.fn();
+
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        currentMemberId: 'm-self',
+        queryClient,
+        onHouseholdChanged,
+        onUnauthorized,
+      })
+    );
+    await flushPromises();
+    const ws = MockWebSocket.instances[0];
+
+    act(() => {
+      ws.triggerMessage({
+        event: 'CHORE_ROTATION_CHANGED',
+        data: { household_id: 'h-100', chore_rotation_active: true },
+      });
+    });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['chores'] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['members'] });
     expect(onHouseholdChanged).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      ws.triggerMessage({
+        event: 'INVITE_CODE_REGENERATED',
+        data: { household_id: 'h-100', invite_code: 'NEW999' },
+      });
+    });
+    expect(onHouseholdChanged).toHaveBeenCalledTimes(2);
+
+    // Other member updated does not call onHouseholdChanged
+    act(() => {
+      ws.triggerMessage({
+        event: 'MEMBER_STATUS_CHANGED',
+        data: { action: 'updated', member_id: 'm-other' },
+      });
+    });
+    expect(onHouseholdChanged).toHaveBeenCalledTimes(2);
+
+    // Self deleted triggers logout and stops retrying
+    act(() => {
+      ws.triggerMessage({
+        event: 'MEMBER_STATUS_CHANGED',
+        data: { action: 'deleted', member_id: 'm-self' },
+      });
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(ws.close).toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(MockWebSocket.instances).toHaveLength(1);
+  });
+
+  it('reconnects immediately on online / visibilitychange and cleans up on unmount', async () => {
+    const { unmount } = renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        queryClient,
+      })
+    );
+    await flushPromises();
+
+    // Disconnect and fire online event -> immediate reconnect without waiting full backoff
+    act(() => MockWebSocket.instances[0].triggerClose(1006));
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await flushPromises();
+    expect(MockWebSocket.instances).toHaveLength(2);
+
+    // Malformed JSON does not crash or close socket
+    act(() => MockWebSocket.instances[1].triggerMessage('{not valid json'));
+    expect(MockWebSocket.instances[1].close).not.toHaveBeenCalled();
+
+    // Unmount closes socket and cancels future reconnects
+    unmount();
+    expect(MockWebSocket.instances[1].close).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(MockWebSocket.instances).toHaveLength(2);
   });
 });

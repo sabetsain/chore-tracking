@@ -170,8 +170,17 @@ async def join_household(
         status="active",
     )
     db.add(member)
-    await uow.commit()
+    await uow.flush()
     await db.refresh(member)
+    joined_payload = MemberOut.model_validate(member).model_dump(mode="json")
+    joined_payload["action"] = "joined"
+    joined_payload["member_id"] = str(member.id)
+    uow.record_ws(
+        household_id=household.id,
+        event="MEMBER_STATUS_CHANGED",
+        payload=joined_payload,
+    )
+    await uow.commit()
 
     return AuthResponse(
         access_token=_build_access_token(member, household.id),
@@ -312,10 +321,13 @@ async def update_member_status(
 
     await uow.flush()
     await uow.session.refresh(current_member)
+    status_payload = MemberOut.model_validate(current_member).model_dump(mode="json")
+    status_payload["action"] = "updated"
+    status_payload["member_id"] = str(current_member.id)
     uow.record_ws(
         household_id=current_member.household_id,
         event="MEMBER_STATUS_CHANGED",
-        payload=MemberOut.model_validate(current_member).model_dump(mode="json"),
+        payload=status_payload,
     )
     await uow.commit()
     return current_member

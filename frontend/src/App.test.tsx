@@ -11,6 +11,7 @@ vi.mock('./api/client', async (importOriginal) => {
     api: {
       getMe: vi.fn(),
       listMembers: vi.fn(),
+      createWsTicket: vi.fn(() => new Promise(() => {})),
       login: vi.fn(),
       joinHousehold: vi.fn(),
       createHousehold: vi.fn(),
