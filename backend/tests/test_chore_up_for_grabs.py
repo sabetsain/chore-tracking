@@ -175,7 +175,12 @@ async def test_claim_completed_chore_fails(client: AsyncClient):
     )
     assignment_id = assign_res.json()[0]["id"]
 
-    # Complete the assignment
+    # Alice claims then completes the assignment
+    claim_alice = await client.post(
+        f"/api/v1/chores/assignments/{assignment_id}/claim",
+        headers={"Authorization": f"Bearer {alice_token}"},
+    )
+    assert claim_alice.status_code == 200
     await client.post(
         f"/api/v1/chores/assignments/{assignment_id}/complete",
         headers={"Authorization": f"Bearer {alice_token}"},
@@ -187,6 +192,50 @@ async def test_claim_completed_chore_fails(client: AsyncClient):
         headers={"Authorization": f"Bearer {bob_token}"},
     )
     assert claim_res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_claim_active_member_chore_rejected(client: AsyncClient):
+    hh_res = await client.post(
+        "/api/v1/households",
+        json={"name": "No Steal House", "nickname": "Alice"},
+    )
+    alice_token = hh_res.json()["access_token"]
+    invite_code = hh_res.json()["household"]["invite_code"]
+
+    join_bob = await client.post(
+        "/api/v1/households/join",
+        json={"invite_code": invite_code, "nickname": "Bob"},
+    )
+    bob_token = join_bob.json()["access_token"]
+
+    await client.post(
+        "/api/v1/chores",
+        headers={"Authorization": f"Bearer {alice_token}"},
+        json={"title": "Clean Stove", "effort_weight": 3},
+    )
+    a_id = (
+        await client.get(
+            "/api/v1/chores/assignments",
+            headers={"Authorization": f"Bearer {alice_token}"},
+        )
+    ).json()[0]["id"]
+
+    # Alice claims it
+    assert (
+        await client.post(
+            f"/api/v1/chores/assignments/{a_id}/claim",
+            headers={"Authorization": f"Bearer {alice_token}"},
+        )
+    ).status_code == 200
+
+    # Bob cannot steal Alice's pending chore while Alice is active
+    steal_res = await client.post(
+        f"/api/v1/chores/assignments/{a_id}/claim",
+        headers={"Authorization": f"Bearer {bob_token}"},
+    )
+    assert steal_res.status_code == 400
+    assert "active" in steal_res.json()["detail"].lower()
 
 
 @pytest.mark.asyncio

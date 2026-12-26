@@ -76,9 +76,11 @@ export function useChores(weekStartDate?: string): ChoreDomain {
       return api.completeChore(assignmentId);
     },
     onSuccess: (_, assignmentId) => {
+      const freshAssignments =
+        queryClient.getQueryData<ChoreAssignment[]>(assignmentsQueryKey) ?? [];
       queryClient.invalidateQueries({ queryKey: ['chores'] });
       if (member) {
-        const remainingPending = assignments.filter(
+        const remainingPending = freshAssignments.filter(
           (a) => a.member_id === member.id && a.id !== assignmentId && a.status === 'pending'
         );
         if (remainingPending.length === 0) {

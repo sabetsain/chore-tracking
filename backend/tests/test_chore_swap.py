@@ -214,3 +214,83 @@ async def test_swap_cross_household_returns_404(client: AsyncClient):
         json={"target_assignment_id": a2_id},
     )
     assert swap_res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_swap_writes_audit_log_dual_broadcast_and_enforces_guards(
+    client: AsyncClient, db_session: AsyncSession
+):
+    from unittest.mock import AsyncMock, patch
+    from app.models import ChoreLog
+
+    hh = await client.post("/api/v1/households", json={"name": "Swap Guard House", "nickname": "Alice"})
+    alice_token = hh.json()["access_token"]
+    alice_id = hh.json()["member"]["id"]
+    invite_code = hh.json()["household"]["invite_code"]
+
+    bob_res = await client.post("/api/v1/households/join", json={"invite_code": invite_code, "nickname": "Bob"})
+    bob_token = bob_res.json()["access_token"]
+    bob_id = bob_res.json()["member"]["id"]
+
+    charlie_res = await client.post("/api/v1/households/join", json={"invite_code": invite_code, "nickname": "Charlie"})
+    charlie_token = charlie_res.json()["access_token"]
+
+    await client.post("/api/v1/chores/rotation/activate", headers={"Authorization": f"Bearer {alice_token}"})
+    await client.post("/api/v1/chores", headers={"Authorization": f"Bearer {alice_token}"}, json={"title": "Sweep", "effort_weight": 2})
+    await client.post("/api/v1/chores", headers={"Authorization": f"Bearer {alice_token}"}, json={"title": "Mop", "effort_weight": 2})
+
+    assignments = (await client.get("/api/v1/chores/assignments", headers={"Authorization": f"Bearer {alice_token}"})).json()
+    alice_a = next(a for a in assignments if a["member_id"] == alice_id)
+    bob_a = next(a for a in assignments if a["member_id"] == bob_id)
+
+    # Charlie (non-owner, non-admin) cannot initiate swap on Alice's chore
+    forbidden = await client.post(
+        f"/api/v1/chores/assignments/{alice_a['id']}/swap",
+        headers={"Authorization": f"Bearer {charlie_token}"},
+        json={"target_assignment_id": bob_a["id"]},
+    )
+    assert forbidden.status_code == 403
+
+    # Cannot swap with away member's chore
+    await client.patch(
+        "/api/v1/members/me/status",
+        headers={"Authorization": f"Bearer {bob_token}"},
+        json={"status": "away"},
+    )
+    away_res = await client.post(
+        f"/api/v1/chores/assignments/{alice_a['id']}/swap",
+        headers={"Authorization": f"Bearer {alice_token}"},
+        json={"target_assignment_id": bob_a["id"]},
+    )
+    assert away_res.status_code == 400
+    await client.patch(
+        "/api/v1/members/me/status",
+        headers={"Authorization": f"Bearer {bob_token}"},
+        json={"status": "active"},
+    )
+
+    # Valid swap writes log_type='swap' and broadcasts both assignment and assignments[]
+    with patch("app.services.chore_service.ws_manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+        ok = await client.post(
+            f"/api/v1/chores/assignments/{alice_a['id']}/swap",
+            headers={"Authorization": f"Bearer {alice_token}"},
+            json={"target_assignment_id": bob_a["id"]},
+        )
+        assert ok.status_code == 200
+        assert ok.json()["duty_instances_count"] == 0
+        mock_broadcast.assert_awaited_once()
+        data = mock_broadcast.call_args.kwargs["data"]
+        assert data["action"] == "swapped"
+        assert data["assignment"]["id"] == alice_a["id"]
+        assert len(data["assignments"]) == 2
+        assert {a["id"] for a in data["assignments"]} == {alice_a["id"], bob_a["id"]}
+
+    logs = (
+        await db_session.execute(
+            select(ChoreLog).where(ChoreLog.assignment_id == uuid.UUID(alice_a["id"]))
+        )
+    ).scalars().all()
+    assert len(logs) == 1
+    assert logs[0].log_type == "swap"
+    assert "Swapped" in (logs[0].note or "")
+

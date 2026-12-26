@@ -230,4 +230,48 @@ describe('SettingsView Component', () => {
     expect(soundEngineSpy).toHaveBeenCalled();
     expect(soundEffectsSpy).toHaveBeenCalled();
   });
+
+  it('updates displayed invite code when household prop changes (no stale state)', () => {
+    const { rerender } = render(
+      <SettingsView
+        household={mockHousehold}
+        member={adminMember}
+        onRegenerateCode={mockOnRegenerateCode}
+        onLogout={mockOnLogout}
+        onToggleAway={mockOnToggleAway}
+      />
+    );
+
+    expect(screen.getByText('ABC123')).toBeInTheDocument();
+
+    rerender(
+      <SettingsView
+        household={{ ...mockHousehold, invite_code: 'XYZ999' }}
+        member={adminMember}
+        onRegenerateCode={mockOnRegenerateCode}
+        onLogout={mockOnLogout}
+        onToggleAway={mockOnToggleAway}
+      />
+    );
+
+    expect(screen.getByText('XYZ999')).toBeInTheDocument();
+    expect(screen.queryByText('ABC123')).not.toBeInTheDocument();
+  });
+
+  it('renders pushError alert in Push Notifications section', () => {
+    render(
+      <SettingsView
+        household={mockHousehold}
+        member={adminMember}
+        onRegenerateCode={mockOnRegenerateCode}
+        onLogout={mockOnLogout}
+        onToggleAway={mockOnToggleAway}
+        pushSupported={true}
+        pushEnabled={false}
+        pushError="Permission denied by browser"
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Permission denied by browser');
+  });
 });

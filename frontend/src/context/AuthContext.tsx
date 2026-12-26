@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Household, Member, MemberMe, AuthResponse } from '../types';
-import { api, getStoredToken, setStoredToken } from '../api/client';
+import { api, ApiError, getStoredToken, setStoredToken } from '../api/client';
 
 export interface AuthContextType {
   token: string | null;
@@ -19,6 +20,7 @@ export interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [token, setToken] = useState<string | null>(getStoredToken());
   const [member, setMember] = useState<Member | null>(null);
   const [household, setHousehold] = useState<Household | null>(null);
@@ -30,28 +32,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMember(data);
       setHousehold(data.household);
     } catch (err) {
-      setStoredToken(null);
-      setToken(null);
-      setMember(null);
-      setHousehold(null);
+      if (err instanceof ApiError && err.status === 401) {
+        setStoredToken(null);
+        setToken(null);
+        setMember(null);
+        setHousehold(null);
+      }
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (token) {
+    if (token && !member) {
       refreshMe();
-    } else {
+    } else if (!token) {
       setIsLoading(false);
     }
-  }, [token, refreshMe]);
+  }, [token, member, refreshMe]);
 
   const handleAuthSuccess = (res: AuthResponse) => {
     setStoredToken(res.access_token);
     setToken(res.access_token);
     setMember(res.member);
     setHousehold(res.household);
+    setIsLoading(false);
   };
 
   const login = async (data: { nickname: string; pin?: string; invite_code?: string; household_id?: string }) => {
@@ -74,6 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setMember(null);
     setHousehold(null);
+    queryClient.clear();
   };
 
   const updateStatus = async (status: 'active' | 'away', away_until?: string | null) => {
@@ -108,24 +114,5 @@ export function useAuth(): AuthContextType {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
-}
-
-const defaultAuthContext: AuthContextType = {
-  token: null,
-  member: null,
-  household: null,
-  isAuthenticated: false,
-  isLoading: false,
-  login: async () => {},
-  join: async () => {},
-  createHousehold: async () => {},
-  logout: () => {},
-  updateStatus: async () => {},
-  refreshMe: async () => {},
-};
-
-export function useAuthSafe(): AuthContextType {
-  const context = useContext(AuthContext);
-  return context || defaultAuthContext;
 }
 

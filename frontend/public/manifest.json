@@ -4,8 +4,8 @@
   "description": "Frictionless chore shifts, appliance state tracking, and roommate coordination.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#4f46e5",
+  "background_color": "#F4EFEA",
+  "theme_color": "#28415C",
   "icons": [
     {
       "src": "/icon-192.png",

@@ -85,6 +85,14 @@ const PRESET_TEMPLATES = [
   },
 ];
 
+type StepItem = { id: string; state: ApplianceState };
+
+let nextStepKey = 0;
+function makeStepItem(state: ApplianceState): StepItem {
+  nextStepKey += 1;
+  return { id: `step-${nextStepKey}`, state };
+}
+
 export function AddApplianceModal({
   isOpen,
   onClose,
@@ -95,7 +103,11 @@ export function AddApplianceModal({
 
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('pot');
-  const [steps, setSteps] = useState<ApplianceState[]>(['dirty', 'running', 'needs_attention']);
+  const [steps, setSteps] = useState<StepItem[]>(() => [
+    makeStepItem('dirty'),
+    makeStepItem('running'),
+    makeStepItem('needs_attention'),
+  ]);
   const [timerEnabled, setTimerEnabled] = useState(true);
   const [defaultTimerMinutes, setDefaultTimerMinutes] = useState<number | ''>(60);
   const [submitting, setSubmitting] = useState(false);
@@ -105,7 +117,7 @@ export function AddApplianceModal({
     if (appliance) {
       setName(appliance.name);
       setIcon(appliance.type || appliance.icon || 'pot');
-      
+
       const orderedSteps: ApplianceState[] = [
         appliance.state_step_1,
         appliance.state_step_2,
@@ -115,9 +127,9 @@ export function AddApplianceModal({
       ].filter(Boolean) as ApplianceState[];
 
       if (orderedSteps.length >= 2) {
-        setSteps(orderedSteps);
+        setSteps(orderedSteps.map((s) => makeStepItem(s)));
       } else {
-        setSteps(['empty', 'running', 'needs_attention']);
+        setSteps([makeStepItem('empty'), makeStepItem('running'), makeStepItem('needs_attention')]);
       }
 
       setTimerEnabled(Boolean(appliance.timer_enabled));
@@ -129,7 +141,7 @@ export function AddApplianceModal({
     } else {
       setName('');
       setIcon('pot');
-      setSteps(['dirty', 'running', 'needs_attention']);
+      setSteps([makeStepItem('dirty'), makeStepItem('running'), makeStepItem('needs_attention')]);
       setTimerEnabled(true);
       setDefaultTimerMinutes(60);
     }
@@ -138,15 +150,16 @@ export function AddApplianceModal({
 
   const handleStepChange = (index: number, newStep: ApplianceState) => {
     const updated = [...steps];
-    updated[index] = newStep;
+    updated[index] = { ...updated[index], state: newStep };
     setSteps(updated);
   };
 
   const handleAddStep = () => {
     if (steps.length >= 5) return;
-    const candidate = CANONICAL_STATES.find((s) => !steps.includes(s.id))?.id;
+    const usedStates = steps.map((s) => s.state);
+    const candidate = CANONICAL_STATES.find((s) => !usedStates.includes(s.id))?.id;
     if (!candidate) return;
-    setSteps([...steps, candidate]);
+    setSteps([...steps, makeStepItem(candidate)]);
   };
 
   const handleRemoveStep = (index: number) => {
@@ -167,7 +180,7 @@ export function AddApplianceModal({
 
   const handleApplyPreset = (preset: typeof PRESET_TEMPLATES[number]) => {
     setIcon(preset.icon);
-    setSteps([...preset.steps]);
+    setSteps(preset.steps.map((s) => makeStepItem(s)));
     setTimerEnabled(preset.timerEnabled);
     setDefaultTimerMinutes(preset.defaultMinutes);
     soundEffects.playWoodClick();
@@ -180,11 +193,12 @@ export function AddApplianceModal({
       setError('Please enter an appliance name.');
       return;
     }
-    if (steps.length < 2 || steps.length > 5) {
+    const stepStates = steps.map((s) => s.state);
+    if (stepStates.length < 2 || stepStates.length > 5) {
       setError('Appliance lifecycle must configure between 2 and 5 steps.');
       return;
     }
-    if (new Set(steps).size !== steps.length) {
+    if (new Set(stepStates).size !== stepStates.length) {
       setError('Cycle steps must be unique — duplicate states are not allowed.');
       return;
     }
@@ -196,12 +210,12 @@ export function AddApplianceModal({
       name: trimmedName,
       type: icon,
       icon,
-      cycle_steps: steps,
-      state_step_1: steps[0],
-      state_step_2: steps[1],
-      state_step_3: steps[2] || null,
-      state_step_4: steps[3] || null,
-      state_step_5: steps[4] || null,
+      cycle_steps: stepStates,
+      state_step_1: stepStates[0],
+      state_step_2: stepStates[1],
+      state_step_3: stepStates[2] || null,
+      state_step_4: stepStates[3] || null,
+      state_step_5: stepStates[4] || null,
       timer_enabled: timerEnabled,
       default_timer_minutes:
         timerEnabled && defaultTimerMinutes !== '' ? Number(defaultTimerMinutes) : null,
@@ -218,11 +232,11 @@ export function AddApplianceModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
     <AnimatePresence>
+      {isOpen && (
       <motion.div
+        key="add-appliance-modal-backdrop"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -363,7 +377,7 @@ export function AddApplianceModal({
                 <div className="space-y-2 bg-stone-50/70 dark:bg-slate-800/40 p-3 rounded-lg border border-stone-200 dark:border-slate-700">
                   {steps.map((step, idx) => (
                     <div
-                      key={idx}
+                      key={step.id}
                       className="flex items-center gap-2 bg-canvas-card dark:bg-[#1A2234] p-2 rounded-md border border-stone-200 dark:border-slate-700 shadow-paper-sm"
                     >
                       <span className="w-6 h-6 rounded-full bg-stone-200 dark:bg-slate-700 text-accent-slate dark:text-slate-200 font-mono text-xs font-bold flex items-center justify-center shrink-0">
@@ -371,7 +385,7 @@ export function AddApplianceModal({
                       </span>
 
                       <select
-                        value={step}
+                        value={step.state}
                         onChange={(e) => handleStepChange(idx, e.target.value as ApplianceState)}
                         aria-label={`Cycle Step ${idx + 1}`}
                         className="flex-1 px-2.5 py-1.5 bg-canvas-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 rounded text-xs font-sans font-medium text-ink-navy dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-accent-slate"
@@ -459,9 +473,15 @@ export function AddApplianceModal({
                       min={1}
                       max={720}
                       value={defaultTimerMinutes}
-                      onChange={(e) =>
-                        setDefaultTimerMinutes(e.target.value === '' ? '' : Math.max(1, parseInt(e.target.value, 10)))
-                      }
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const parsed = parseInt(raw, 10);
+                        setDefaultTimerMinutes(
+                          raw === '' || Number.isNaN(parsed)
+                            ? ''
+                            : Math.min(720, Math.max(1, parsed))
+                        );
+                      }}
                       className="w-32 px-3 py-1.5 bg-canvas-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 rounded text-sm text-ink-navy dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent-slate font-mono tabular-nums"
                     />
                   </div>
@@ -498,6 +518,7 @@ export function AddApplianceModal({
           </PaperCard>
         </motion.div>
       </motion.div>
+      )}
     </AnimatePresence>
   );
 }

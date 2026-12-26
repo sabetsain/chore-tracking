@@ -138,6 +138,7 @@ export interface ChoreLog {
 
 export type WebSocketEvent =
   | { event: 'APPLIANCE_STATE_CHANGED'; data: Appliance }
-  | { event: 'CHORE_UPDATED'; data: { action: string; assignment?: ChoreAssignment; log?: ChoreLog; chore?: Chore; chore_id?: string } }
+  | { event: 'CHORE_UPDATED'; data: { action: string; assignment?: ChoreAssignment; assignments?: ChoreAssignment[]; log?: ChoreLog; chore?: Chore; chore_id?: string } }
   | { event: 'CHORE_ROTATION_CHANGED'; data: { household_id: string; chore_rotation_active: boolean } }
+  | { event: 'INVITE_CODE_REGENERATED'; data: { household_id: string; invite_code: string } }
   | { event: 'MEMBER_STATUS_CHANGED'; data: Member | { action: string; member_id: string } };

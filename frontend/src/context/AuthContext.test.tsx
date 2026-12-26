@@ -1,7 +1,8 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AuthProvider, useAuth } from './AuthContext';
-import { api, getStoredToken, setStoredToken } from '../api/client';
+import { api, ApiError, getStoredToken, setStoredToken } from '../api/client';
 import React from 'react';
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -37,15 +38,26 @@ describe('AuthContext', () => {
     created_at: new Date().toISOString(),
   };
 
+  const makeWrapper = (qc?: QueryClient) => {
+    const queryClient =
+      qc ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return {
+      queryClient,
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>{children}</AuthProvider>
+        </QueryClientProvider>
+      ),
+    };
+  };
+
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
   });
 
   it('initializes as unauthenticated when no token is present', async () => {
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <AuthProvider>{children}</AuthProvider>
-    );
+    const { wrapper } = makeWrapper();
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await waitFor(() => {
@@ -64,9 +76,7 @@ describe('AuthContext', () => {
       household: mockHousehold,
     });
 
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <AuthProvider>{children}</AuthProvider>
-    );
+    const { wrapper } = makeWrapper();
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await waitFor(() => {
@@ -75,18 +85,75 @@ describe('AuthContext', () => {
 
     expect(result.current.member?.nickname).toBe('Taylor');
     expect(result.current.household?.name).toBe('Dream House');
+    expect(api.getMe).toHaveBeenCalledTimes(1);
   });
 
-  it('logs out and clears token on logout', async () => {
+  it('skips redundant getMe() call immediately after login', async () => {
+    vi.mocked(api.login).mockResolvedValueOnce({
+      access_token: 'fresh-token',
+      token_type: 'bearer',
+      member: mockMember,
+      household: mockHousehold,
+    });
+
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    await act(async () => {
+      await result.current.login({ nickname: 'Taylor', invite_code: 'CODE12' });
+    });
+
+    expect(result.current.isAuthenticated).toBe(true);
+    expect(result.current.member?.nickname).toBe('Taylor');
+    expect(getStoredToken()).toBe('fresh-token');
+    expect(api.getMe).not.toHaveBeenCalled();
+  });
+
+  it('clears stored token on HTTP 401 from getMe()', async () => {
+    setStoredToken('expired-token');
+    vi.mocked(api.getMe).mockRejectedValueOnce(new ApiError(401, 'Unauthorized'));
+
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(getStoredToken()).toBeNull();
+  });
+
+  it('preserves stored token on transient 500 or network errors', async () => {
+    setStoredToken('valid-token');
+    vi.mocked(api.getMe).mockRejectedValueOnce(new ApiError(503, 'Service Unavailable'));
+
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(getStoredToken()).toBe('valid-token');
+    expect(result.current.token).toBe('valid-token');
+  });
+
+  it('clears token and React Query cache on logout', async () => {
     setStoredToken('test-token');
     vi.mocked(api.getMe).mockResolvedValueOnce({
       ...mockMember,
       household: mockHousehold,
     });
 
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <AuthProvider>{children}</AuthProvider>
-    );
+    const { wrapper, queryClient } = makeWrapper();
+    queryClient.setQueryData(['appliances'], [{ id: 'app-1' }]);
+    const clearSpy = vi.spyOn(queryClient, 'clear');
+
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await waitFor(() => {
@@ -99,5 +166,7 @@ describe('AuthContext', () => {
 
     expect(result.current.isAuthenticated).toBe(false);
     expect(getStoredToken()).toBeNull();
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(['appliances'])).toBeUndefined();
   });
 });

@@ -173,6 +173,8 @@ async def transition_appliance_state(
             db=db,
             household_id=appliance.household_id,
             appliance_name=appliance.name,
+            appliance_id=appliance.id,
+            to_state=appliance.get_next_state(),
         )
 
     return appliance

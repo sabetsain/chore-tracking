@@ -10,6 +10,7 @@ vi.mock('./api/client', async (importOriginal) => {
     ...actual,
     api: {
       getMe: vi.fn(),
+      listMembers: vi.fn(),
       login: vi.fn(),
       joinHousehold: vi.fn(),
       createHousehold: vi.fn(),
@@ -45,6 +46,15 @@ describe('App Integration', () => {
     household_id: 'h-100',
     nickname: 'Robin',
     role: 'admin' as const,
+    status: 'active' as const,
+    created_at: new Date().toISOString(),
+  };
+
+  const zeroChoreMember = {
+    id: 'm-200',
+    household_id: 'h-100',
+    nickname: 'Casey',
+    role: 'member' as const,
     status: 'active' as const,
     created_at: new Date().toISOString(),
   };
@@ -99,12 +109,13 @@ describe('App Integration', () => {
     });
   });
 
-  it('renders main application and navigates tabs when authenticated', async () => {
+  it('renders main application, lists 0-chore member in reassign dropdown, and navigates tabs', async () => {
     setStoredToken('valid-token');
     vi.mocked(api.getMe).mockResolvedValueOnce({
       ...mockMember,
       household: mockHousehold,
     });
+    vi.mocked(api.listMembers).mockResolvedValue([mockMember, zeroChoreMember]);
     vi.mocked(api.listAppliances).mockResolvedValue(mockAppliances);
     vi.mocked(api.listAssignments).mockResolvedValue(mockAssignments);
     vi.mocked(api.listUpForGrabs).mockResolvedValue([]);
@@ -117,16 +128,56 @@ describe('App Integration', () => {
       expect(screen.getByText('Kitchen Dishwasher')).toBeInTheDocument();
     });
 
-    // Navigate to Chores tab
+    // Navigate to Chores tab and verify 0-chore member Casey is selectable in reassign dropdown
     await user.click(screen.getByRole('tab', { name: /chores/i }));
     await waitFor(() => {
       expect(screen.getByText('Clean Kitchen Counters')).toBeInTheDocument();
     });
+    const reassignSelect = await screen.findByRole('combobox', {
+      name: /reassign clean kitchen counters/i,
+    });
+    expect(reassignSelect).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Casey' })).toBeInTheDocument();
 
     // Navigate to Settings tab
     await user.click(screen.getByRole('tab', { name: /settings/i }));
     await waitFor(() => {
       expect(screen.getByText('Household Settings')).toBeInTheDocument();
     });
+  });
+
+  it('refreshes household after regenerating invite code', async () => {
+    setStoredToken('valid-token');
+    vi.mocked(api.getMe)
+      .mockResolvedValueOnce({ ...mockMember, household: mockHousehold })
+      .mockResolvedValueOnce({
+        ...mockMember,
+        household: { ...mockHousehold, invite_code: 'NEW789' },
+      });
+    vi.mocked(api.regenerateInviteCode).mockResolvedValueOnce({ invite_code: 'NEW789' });
+    vi.mocked(api.listMembers).mockResolvedValue([mockMember]);
+    vi.mocked(api.listAppliances).mockResolvedValue(mockAppliances);
+    vi.mocked(api.listAssignments).mockResolvedValue(mockAssignments);
+    vi.mocked(api.listUpForGrabs).mockResolvedValue([]);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Pine Creek House')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('tab', { name: /settings/i }));
+    await waitFor(() => {
+      expect(screen.getAllByText('PCK123').length).toBeGreaterThanOrEqual(2);
+    });
+
+    await user.click(screen.getByRole('button', { name: /regenerate code/i }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText('NEW789').length).toBeGreaterThanOrEqual(2);
+    });
+    expect(api.getMe).toHaveBeenCalledTimes(2);
   });
 });

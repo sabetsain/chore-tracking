@@ -12,15 +12,25 @@ from app.models import PushSubscription
 logger = logging.getLogger(__name__)
 
 
-def create_appliance_payload(appliance_name: str, message: Optional[str] = None) -> dict[str, Any]:
+def create_appliance_payload(
+    appliance_name: str,
+    message: Optional[str] = None,
+    appliance_id: Optional[uuid.UUID] = None,
+    to_state: Optional[str] = None,
+) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "type": "appliance_state",
+        "appliance_name": appliance_name,
+    }
+    if appliance_id is not None:
+        data["appliance_id"] = str(appliance_id)
+    if to_state is not None:
+        data["to_state"] = to_state
     return {
         "title": f"{appliance_name} Finished",
         "body": message or f"{appliance_name} cycle completed - clean items need emptying.",
         "tag": f"appliance-{appliance_name.lower().replace(' ', '-')}",
-        "data": {
-            "type": "appliance_state",
-            "appliance_name": appliance_name,
-        },
+        "data": data,
     }
 
 
@@ -83,11 +93,18 @@ async def notify_household_appliance_clean(
     household_id: uuid.UUID,
     appliance_name: str,
     message: Optional[str] = None,
+    appliance_id: Optional[uuid.UUID] = None,
+    to_state: Optional[str] = None,
 ) -> None:
     stmt = select(PushSubscription).where(PushSubscription.household_id == household_id)
     res = await db.execute(stmt)
     subscriptions = res.scalars().all()
-    payload = create_appliance_payload(appliance_name, message=message)
+    payload = create_appliance_payload(
+        appliance_name,
+        message=message,
+        appliance_id=appliance_id,
+        to_state=to_state,
+    )
     for sub in subscriptions:
         await send_push_notification(db, sub, payload)
 
@@ -106,15 +123,25 @@ async def notify_member_chore_assignment(
         await send_push_notification(db, sub, payload)
 
 
-def create_appliance_timer_payload(appliance_name: str, message: Optional[str] = None) -> dict[str, Any]:
+def create_appliance_timer_payload(
+    appliance_name: str,
+    message: Optional[str] = None,
+    appliance_id: Optional[uuid.UUID] = None,
+    to_state: Optional[str] = None,
+) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "type": "appliance_timer_complete",
+        "appliance_name": appliance_name,
+    }
+    if appliance_id is not None:
+        data["appliance_id"] = str(appliance_id)
+    if to_state is not None:
+        data["to_state"] = to_state
     return {
         "title": f"{appliance_name} Timer Finished",
         "body": message or f"{appliance_name} cycle timer completed - confirmation needed.",
         "tag": f"appliance-timer-{appliance_name.lower().replace(' ', '-')}",
-        "data": {
-            "type": "appliance_timer_complete",
-            "appliance_name": appliance_name,
-        },
+        "data": data,
     }
 
 
@@ -123,11 +150,18 @@ async def notify_household_appliance_timer_complete(
     household_id: uuid.UUID,
     appliance_name: str,
     message: Optional[str] = None,
+    appliance_id: Optional[uuid.UUID] = None,
+    to_state: Optional[str] = None,
 ) -> None:
     stmt = select(PushSubscription).where(PushSubscription.household_id == household_id)
     res = await db.execute(stmt)
     subscriptions = res.scalars().all()
-    payload = create_appliance_timer_payload(appliance_name, message=message)
+    payload = create_appliance_timer_payload(
+        appliance_name,
+        message=message,
+        appliance_id=appliance_id,
+        to_state=to_state,
+    )
     for sub in subscriptions:
         await send_push_notification(db, sub, payload)
 

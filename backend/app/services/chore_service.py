@@ -3,7 +3,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Union
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -186,7 +186,30 @@ async def get_or_generate_weekly_assignments(
         .order_by(Chore.created_at.asc(), Chore.id.asc())
     )
     final_res = await db.execute(res_stmt)
-    return list(final_res.scalars().all())
+    assignments = list(final_res.scalars().all())
+    await _attach_duty_counts(db, assignments)
+    return assignments
+
+
+async def _attach_duty_counts(
+    db: AsyncSession,
+    assignments: list[ChoreAssignment],
+) -> None:
+    if not assignments:
+        return
+    ids = [a.id for a in assignments]
+    stmt = (
+        select(ChoreLog.assignment_id, func.count(ChoreLog.id))
+        .where(
+            ChoreLog.log_type == "duty_instance",
+            ChoreLog.assignment_id.in_(ids),
+        )
+        .group_by(ChoreLog.assignment_id)
+    )
+    rows = (await db.execute(stmt)).all()
+    counts = {assignment_id: count for assignment_id, count in rows}
+    for assignment in assignments:
+        assignment.duty_instances_count = counts.get(assignment.id, 0)
 
 
 # --- Chore Template CRUD Operations ---
@@ -222,14 +245,56 @@ async def create_chore(
     await db.commit()
     await db.refresh(chore)
 
-    # Auto-provision assignment for the active current week
+    # Auto-provision assignment for the active current week using lowest current cumulative-weight bucket
     household = await db.get(Household, chore.household_id)
     tz_name = household.timezone if household else None
-    await get_or_generate_weekly_assignments(
-        db=db,
-        household_id=chore.household_id,
-        week_start_date=get_current_week_start(tz_name=tz_name),
+    week_start_date = get_current_week_start(tz_name=tz_name)
+    is_rotation_active = household.chore_rotation_active if household else False
+
+    assigned_member_id: Optional[uuid.UUID] = None
+    if is_rotation_active:
+        member_stmt = (
+            select(Member)
+            .where(Member.household_id == household_id, Member.status == "active")
+            .order_by(Member.created_at.asc(), Member.id.asc())
+        )
+        active_members = list((await db.execute(member_stmt)).scalars().all())
+        if active_members:
+            bucket_weights: dict[uuid.UUID, int] = {m.id: 0 for m in active_members}
+            current_stmt = (
+                select(ChoreAssignment.member_id, func.coalesce(func.sum(Chore.effort_weight), 0))
+                .join(Chore, ChoreAssignment.chore_id == Chore.id)
+                .where(
+                    Chore.household_id == household_id,
+                    ChoreAssignment.week_start_date == week_start_date,
+                    ChoreAssignment.member_id.in_(list(bucket_weights.keys())),
+                )
+                .group_by(ChoreAssignment.member_id)
+            )
+            for mem_id, weight in (await db.execute(current_stmt)).all():
+                if mem_id in bucket_weights:
+                    bucket_weights[mem_id] = int(weight)
+
+            chosen_member = min(
+                enumerate(active_members),
+                key=lambda item: (bucket_weights[item[1].id], item[0]),
+            )[1]
+            assigned_member_id = chosen_member.id
+
+    new_assignment = ChoreAssignment(
+        chore_id=chore.id,
+        member_id=assigned_member_id,
+        week_start_date=week_start_date,
+        status="pending",
     )
+    db.add(new_assignment)
+    await db.commit()
+
+    if assigned_member_id is not None:
+        from app.services.push_service import notify_member_chore_assignment
+        await notify_member_chore_assignment(
+            db=db, member_id=assigned_member_id, chore_title=chore.title
+        )
 
     await ws_manager.broadcast(
         household_id=chore.household_id,
@@ -357,9 +422,15 @@ async def claim_chore(
     if assignment.status != "pending":
         raise ChoreValidationError("Cannot claim a completed or non-pending chore")
 
+    if assignment.member_id is not None and assignment.member_id != member_id:
+        current_owner = await db.get(Member, assignment.member_id)
+        if current_owner is not None and current_owner.status == "active":
+            raise ChoreValidationError("Cannot claim a chore assigned to an active member")
+
     assignment.member_id = member_id
     await db.commit()
     await db.refresh(assignment)
+    await _attach_duty_counts(db, [assignment])
     await ws_manager.broadcast(
         household_id=household_id,
         event="CHORE_UPDATED",
@@ -403,6 +474,7 @@ async def unclaim_chore(
     assignment.member_id = None
     await db.commit()
     await db.refresh(assignment)
+    await _attach_duty_counts(db, [assignment])
     await ws_manager.broadcast(
         household_id=household_id,
         event="CHORE_UPDATED",
@@ -430,7 +502,10 @@ async def complete_chore(
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
-    if assignment.member_id is not None and assignment.member_id != current_member.id and current_member.role != "admin":
+    if assignment.member_id is None:
+        raise ChoreValidationError("Cannot complete an unassigned chore; claim it first")
+
+    if assignment.member_id != current_member.id and current_member.role != "admin":
         raise ChorePermissionError("Only assigned member or admin can complete this chore")
 
     assignment.status = "completed"
@@ -439,6 +514,7 @@ async def complete_chore(
 
     await db.commit()
     await db.refresh(assignment)
+    await _attach_duty_counts(db, [assignment])
     await ws_manager.broadcast(
         household_id=household_id,
         event="CHORE_UPDATED",
@@ -475,6 +551,7 @@ async def uncomplete_chore(
 
     await db.commit()
     await db.refresh(assignment)
+    await _attach_duty_counts(db, [assignment])
     await ws_manager.broadcast(
         household_id=household_id,
         event="CHORE_UPDATED",
@@ -503,6 +580,9 @@ async def reassign_chore(
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
+    if assignment.status != "pending":
+        raise ChoreValidationError("Cannot reassign a completed or non-pending chore")
+
     target_member = await db.scalar(
         select(Member).where(
             Member.id == target_member_id,
@@ -512,10 +592,19 @@ async def reassign_chore(
     if not target_member:
         raise ChoreNotFoundError("Target member not found in this household")
 
+    if target_member.status != "active":
+        raise ChoreValidationError("Cannot reassign a chore to an away member")
+
+    chore_title = assignment.chore.title if assignment.chore else "Chore"
     assignment.member_id = target_member_id
 
     await db.commit()
     await db.refresh(assignment)
+    await _attach_duty_counts(db, [assignment])
+    from app.services.push_service import notify_member_chore_assignment
+    await notify_member_chore_assignment(
+        db=db, member_id=target_member_id, chore_title=chore_title
+    )
     await ws_manager.broadcast(
         household_id=household_id,
         event="CHORE_UPDATED",
@@ -566,15 +655,50 @@ async def swap_chore(
     if assignment1.status != "pending" or assignment2.status != "pending":
         raise ChoreValidationError("Cannot swap completed or non-pending chore assignments")
 
+    if assignment1.member_id is None or assignment2.member_id is None:
+        raise ChoreValidationError("Both assignments must be assigned to members to swap")
+
+    if assignment1.member_id == assignment2.member_id:
+        raise ChoreValidationError("Cannot swap assignments owned by the same member")
+
+    if assignment1.member_id != current_member.id and current_member.role != "admin":
+        raise ChorePermissionError("Only the assigned member or an admin can swap this chore")
+
+    owner1 = await db.get(Member, assignment1.member_id)
+    owner2 = await db.get(Member, assignment2.member_id)
+    if not owner2 or owner2.status != "active":
+        raise ChoreValidationError("Cannot swap with an away member's chore")
+
+    orig1_label = owner1.nickname if owner1 else str(assignment1.member_id)
+    orig2_label = owner2.nickname if owner2 else str(assignment2.member_id)
+    title1 = assignment1.chore.title if assignment1.chore else "Chore"
+    title2 = assignment2.chore.title if assignment2.chore else "Chore"
+
     assignment1.member_id, assignment2.member_id = assignment2.member_id, assignment1.member_id
+
+    swap_log = ChoreLog(
+        assignment_id=assignment1.id,
+        actor_member_id=current_member.id,
+        log_type="swap",
+        note=f"Swapped '{title1}' ({orig1_label}) with '{title2}' ({orig2_label})",
+    )
+    db.add(swap_log)
 
     await db.commit()
     await db.refresh(assignment1)
     await db.refresh(assignment2)
+    await _attach_duty_counts(db, [assignment1, assignment2])
+
+    a1_payload = ChoreAssignmentOut.model_validate(assignment1).model_dump(mode="json")
+    a2_payload = ChoreAssignmentOut.model_validate(assignment2).model_dump(mode="json")
     await ws_manager.broadcast(
         household_id=household_id,
         event="CHORE_UPDATED",
-        data={"action": "swapped", "assignment": ChoreAssignmentOut.model_validate(assignment1).model_dump(mode="json")},
+        data={
+            "action": "swapped",
+            "assignment": a1_payload,
+            "assignments": [a1_payload, a2_payload],
+        },
     )
     return assignment1
 
@@ -599,9 +723,17 @@ async def log_duty(
     if not assignment:
         raise ChoreNotFoundError("Chore assignment not found in this household")
 
+    if assignment.status != "pending":
+        raise ChoreValidationError("Cannot log a completed or non-pending chore")
+
+    chore = await db.get(Chore, assignment.chore_id)
+    if not chore or chore.completion_type != "continuous_duty":
+        raise ChoreValidationError("Only continuous_duty chores support instance logging")
+
     chore_log = ChoreLog(
         assignment_id=assignment.id,
         actor_member_id=current_member.id,
+        log_type="duty_instance",
         note=data.note,
     )
     db.add(chore_log)
@@ -735,7 +867,9 @@ async def activate_chore_rotation(
         .order_by(Chore.created_at.asc(), Chore.id.asc())
     )
     final_res = await db.execute(res_stmt)
-    return list(final_res.scalars().all())
+    assignments = list(final_res.scalars().all())
+    await _attach_duty_counts(db, assignments)
+    return assignments
 
 
 async def deactivate_chore_rotation(
@@ -789,7 +923,9 @@ async def deactivate_chore_rotation(
         .order_by(Chore.created_at.asc(), Chore.id.asc())
     )
     final_res = await db.execute(res_stmt)
-    return list(final_res.scalars().all())
+    assignments = list(final_res.scalars().all())
+    await _attach_duty_counts(db, assignments)
+    return assignments
 
 
 async def reshuffle_chore_rotation(
@@ -798,6 +934,10 @@ async def reshuffle_chore_rotation(
 ) -> list[ChoreAssignment]:
     household_obj = await _resolve_household(db, household)
     household_id = household_obj.id
+    if not household_obj.chore_rotation_active:
+        raise ChoreValidationError(
+            "Chore rotation is not active; activate rotation before reshuffling"
+        )
     is_active = household_obj.chore_rotation_active
     week_start_date = get_current_week_start(tz_name=household_obj.timezone)
 
@@ -828,13 +968,17 @@ async def reshuffle_chore_rotation(
     assigned_chore_map = {a.chore_id: a for a in existing_assignments}
 
     chore_to_member = partition_chores_lpt(active_chores, active_members, week_start_date)
+    newly_assigned: list[tuple[uuid.UUID, str]] = []
 
     for chore in active_chores:
         target_member_id = chore_to_member.get(chore.id)
         if chore.id in assigned_chore_map:
             assignment = assigned_chore_map[chore.id]
             if assignment.status == "pending":
+                previous_member_id = assignment.member_id
                 assignment.member_id = target_member_id
+                if target_member_id and target_member_id != previous_member_id:
+                    newly_assigned.append((target_member_id, chore.title))
         else:
             new_assignment = ChoreAssignment(
                 chore_id=chore.id,
@@ -843,8 +987,14 @@ async def reshuffle_chore_rotation(
                 status="pending",
             )
             db.add(new_assignment)
+            if target_member_id:
+                newly_assigned.append((target_member_id, chore.title))
 
     await db.commit()
+
+    from app.services.push_service import notify_member_chore_assignment
+    for mem_id, title in newly_assigned:
+        await notify_member_chore_assignment(db=db, member_id=mem_id, chore_title=title)
 
     await ws_manager.broadcast(
         household_id=household_id,
@@ -873,4 +1023,6 @@ async def reshuffle_chore_rotation(
         .order_by(Chore.created_at.asc(), Chore.id.asc())
     )
     final_res = await db.execute(res_stmt)
-    return list(final_res.scalars().all())
+    assignments = list(final_res.scalars().all())
+    await _attach_duty_counts(db, assignments)
+    return assignments

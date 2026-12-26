@@ -130,6 +130,7 @@ class ChoreAssignmentOut(BaseModel):
     chore: ChoreOut
     member: Optional[MemberOut] = None
     completed_by_member: Optional[MemberOut] = None
+    duty_instances_count: int = 0
 
 
 class ChoreLogOut(BaseModel):

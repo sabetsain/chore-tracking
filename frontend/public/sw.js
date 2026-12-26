@@ -11,6 +11,28 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+async function openOrFocusClient(targetUrl) {
+  const windowClients = await self.clients.matchAll({
+    type: 'window',
+    includeUncontrolled: true,
+  });
+  for (const client of windowClients) {
+    if ('focus' in client) {
+      if ('navigate' in client && targetUrl !== '/') {
+        try {
+          await client.navigate(targetUrl);
+        } catch (err) {
+          console.error('Failed to navigate client:', err);
+        }
+      }
+      return client.focus();
+    }
+  }
+  if (self.clients.openWindow) {
+    return self.clients.openWindow(targetUrl);
+  }
+}
+
 self.addEventListener('push', (event) => {
   let payload = {};
   if (event.data) {
@@ -24,18 +46,24 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const data = payload.data || { url: '/' };
+  const applianceId = data.appliance_id || data.applianceId;
   const title = payload.title || 'Household Update';
   const options = {
     body: payload.body || 'New activity in your household.',
     icon: payload.icon || '/icon-192.png',
     badge: payload.badge || '/icon-192.png',
     tag: payload.tag || 'household-notification',
-    data: payload.data || { url: '/' },
+    data,
     renotify: true,
-    actions: payload.actions || (payload.data?.applianceId ? [
-      { action: 'empty', title: 'Mark Emptied' },
-      { action: 'open', title: 'Open Logbook' }
-    ] : []),
+    actions:
+      payload.actions ||
+      (applianceId
+        ? [
+            { action: 'empty', title: 'Mark Emptied' },
+            { action: 'open', title: 'Open App' },
+          ]
+        : []),
   };
 
   event.waitUntil(self.registration.showNotification(title, options));
@@ -44,35 +72,44 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  // If action is to empty appliance directly from notification
-  if (event.action === 'empty' || event.action === 'empty_appliance') {
-    const applianceId = event.notification.data && event.notification.data.applianceId;
-    if (applianceId) {
+  const data = event.notification.data || {};
+  const applianceId = data.appliance_id || data.applianceId;
+  const toState = data.to_state || 'empty';
+  const targetUrl = data.url || '/';
+
+  // Handle direct appliance action from notification
+  if ((event.action === 'empty' || event.action === 'empty_appliance') && applianceId) {
+    const deepLinkUrl = `/?action=empty&applianceId=${encodeURIComponent(applianceId)}`;
+    const authHeader = data.authHeader || null;
+
+    if (authHeader) {
       event.waitUntil(
-        fetch(`/api/v1/appliances/${applianceId}/state`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ state: 'empty' }),
-        }).catch(() => {})
+        fetch(`/api/v1/appliances/${encodeURIComponent(applianceId)}/state`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: authHeader,
+          },
+          body: JSON.stringify({ to_state: toState }),
+        })
+          .then((res) => {
+            if (!res.ok) {
+              console.error('Push action state update failed:', res.status);
+              return openOrFocusClient(deepLinkUrl);
+            }
+          })
+          .catch((err) => {
+            console.error('Push action state update error:', err);
+            return openOrFocusClient(deepLinkUrl);
+          })
       );
       return;
     }
+
+    // No SW auth token available — open/focus app with explicit deep-link fallback
+    event.waitUntil(openOrFocusClient(deepLinkUrl));
+    return;
   }
 
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
-
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-      // If a window is already open, focus it
-      for (const client of windowClients) {
-        if ('focus' in client) {
-          return client.focus();
-        }
-      }
-      // Otherwise open a new window
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
-    })
-  );
+  event.waitUntil(openOrFocusClient(targetUrl));
 });

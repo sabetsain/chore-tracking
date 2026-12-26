@@ -160,29 +160,27 @@ async def test_ws_broadcast_chore_events(client: AsyncClient):
     mock_ws = MockWebSocket()
     ws_manager.active_connections[household_id] = {mock_ws}
 
-    # 1. Create chore
+    # 1. Create continuous_duty chore
     chore_res = await client.post(
         "/api/v1/chores",
-        json={"title": "Mop Kitchen", "effort_weight": 2},
+        json={"title": "Mop Kitchen", "effort_weight": 2, "completion_type": "continuous_duty"},
         headers=headers,
     )
     assert chore_res.status_code == 201
     assert any(m["event"] == "CHORE_UPDATED" for m in mock_ws.messages)
 
-    # 2. Get assignments and complete
+    # 2. Get assignments, claim, log duty while pending, and complete
     assign_res = await client.get("/api/v1/chores/assignments", headers=headers)
     assignment_id = assign_res.json()[0]["id"]
 
     mock_ws.messages.clear()
-    comp_res = await client.post(
-        f"/api/v1/chores/assignments/{assignment_id}/complete",
+    claim_res = await client.post(
+        f"/api/v1/chores/assignments/{assignment_id}/claim",
         headers=headers,
     )
-    assert comp_res.status_code == 200
-    assert len(mock_ws.messages) >= 1
-    assert mock_ws.messages[-1]["event"] == "CHORE_UPDATED"
+    assert claim_res.status_code == 200
+    assert any(m["event"] == "CHORE_UPDATED" and m["data"].get("action") == "claimed" for m in mock_ws.messages)
 
-    # 3. Log chore duty
     mock_ws.messages.clear()
     log_res = await client.post(
         f"/api/v1/chores/assignments/{assignment_id}/log",
@@ -190,6 +188,15 @@ async def test_ws_broadcast_chore_events(client: AsyncClient):
         headers=headers,
     )
     assert log_res.status_code == 201
+    assert len(mock_ws.messages) >= 1
+    assert mock_ws.messages[-1]["event"] == "CHORE_UPDATED"
+
+    mock_ws.messages.clear()
+    comp_res = await client.post(
+        f"/api/v1/chores/assignments/{assignment_id}/complete",
+        headers=headers,
+    )
+    assert comp_res.status_code == 200
     assert len(mock_ws.messages) >= 1
     assert mock_ws.messages[-1]["event"] == "CHORE_UPDATED"
 

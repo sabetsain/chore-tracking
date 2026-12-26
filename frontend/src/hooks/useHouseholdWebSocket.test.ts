@@ -143,4 +143,29 @@ describe('useHouseholdWebSocket hook', () => {
       queryKey: ['chores'],
     });
   });
+
+  it('calls onHouseholdChanged on INVITE_CODE_REGENERATED', () => {
+    const onHouseholdChanged = vi.fn();
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt-token-123',
+        queryClient,
+        onHouseholdChanged,
+      })
+    );
+
+    const ws = MockWebSocket.instances[0];
+
+    act(() => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          event: 'INVITE_CODE_REGENERATED',
+          data: { household_id: 'h-100', invite_code: 'NEW999' },
+        }),
+      });
+    });
+
+    expect(onHouseholdChanged).toHaveBeenCalledTimes(1);
+  });
 });

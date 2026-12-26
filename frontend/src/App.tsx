@@ -15,6 +15,7 @@ import { usePushNotifications } from './hooks/usePushNotifications';
 import { useAppBadging } from './hooks/useAppBadging';
 import { useAppliances } from './hooks/useAppliances';
 import { useChores } from './hooks/useChores';
+import { useMembers } from './hooks/useMembers';
 import { Chore, ChoreAssignment } from './types';
 import { soundEngine } from './utils/soundEngine';
 import { api } from './api/client';
@@ -31,12 +32,22 @@ function MainApp() {
   const [editingChore, setEditingChore] = useState<Chore | null>(null);
   const qc = useQueryClient(), push = usePushNotifications();
   const appliances = useAppliances(), chores = useChores();
+  const { members } = useMembers({ enabled: !!member && !!household });
 
   useHouseholdWebSocket({ householdId: household?.id, token, queryClient: qc, onHouseholdChanged: refreshMe });
   useAppBadging(appliances.pendingAttentionCount + chores.myPendingChoresCount);
 
   if (!member || !household) return null;
-  const swapTargets = swapSource ? chores.assignments.filter((a) => a.id !== swapSource.id && a.status === 'pending' && a.week_start_date === swapSource.week_start_date) : [];
+  const swapTargets = swapSource
+    ? chores.assignments.filter(
+        (a) =>
+          a.id !== swapSource.id &&
+          a.status === 'pending' &&
+          a.week_start_date === swapSource.week_start_date &&
+          Boolean(a.member_id) &&
+          a.member_id !== swapSource.member_id
+      )
+    : [];
   const handleTab = (t: NavTab) => { if (t !== activeTab) { soundEngine.playPageFlipSound(); setActiveTab(t); } };
 
   return (
@@ -48,12 +59,27 @@ function MainApp() {
           {activeTab === 'appliances' && <ApplianceDashboard domain={appliances} />}
           {activeTab === 'chores' && (
             <div className="space-y-8">
-              <ChoreDutyView chores={chores} currentMember={member} household={household} onOpenSwap={setSwapSource} onEditChore={setEditingChore} onToggleAway={updateStatus} />
+              <ChoreDutyView chores={chores} currentMember={member} household={household} allMembers={members} onOpenSwap={setSwapSource} onEditChore={setEditingChore} onToggleAway={updateStatus} />
               <UpForGrabsPool chores={chores} onEditChore={setEditingChore} onDeleteChore={chores.deleteChore} />
             </div>
           )}
           {activeTab === 'settings' && (
-            <SettingsView household={household} member={member} onRegenerateCode={async () => (await api.regenerateInviteCode()).invite_code} onLogout={logout} onToggleAway={updateStatus} pushEnabled={push.isSubscribed} pushSupported={push.isSupported} pushLoading={push.isLoading} onTogglePush={push.toggleSubscription} />
+            <SettingsView
+              household={household}
+              member={member}
+              onRegenerateCode={async () => {
+                const res = await api.regenerateInviteCode();
+                await refreshMe();
+                return res.invite_code;
+              }}
+              onLogout={logout}
+              onToggleAway={updateStatus}
+              pushEnabled={push.isSubscribed}
+              pushSupported={push.isSupported}
+              pushLoading={push.isLoading}
+              pushError={push.error}
+              onTogglePush={push.toggleSubscription}
+            />
           )}
         </main>
       </div>

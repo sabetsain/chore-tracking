@@ -340,3 +340,88 @@ async def test_complete_and_log_cross_household_returns_404(client: AsyncClient)
     )
     assert get_logs_res.status_code == 404
 
+
+@pytest.mark.asyncio
+async def test_complete_unassigned_chore_rejected(client: AsyncClient):
+    hh = await client.post("/api/v1/households", json={"name": "Unassigned House", "nickname": "Alice"})
+    headers = {"Authorization": f"Bearer {hh.json()['access_token']}"}
+    await client.post("/api/v1/chores", headers=headers, json={"title": "Sweep", "effort_weight": 1})
+    a_id = (await client.get("/api/v1/chores/assignments", headers=headers)).json()[0]["id"]
+
+    res = await client.post(f"/api/v1/chores/assignments/{a_id}/complete", headers=headers)
+    assert res.status_code == 400
+    assert "claim" in res.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_log_duty_guards_and_duty_instances_count_excludes_swap_logs(
+    client: AsyncClient, db_session: AsyncSession
+):
+    hh = await client.post("/api/v1/households", json={"name": "Tally House", "nickname": "Alice"})
+    headers = {"Authorization": f"Bearer {hh.json()['access_token']}"}
+    alice_id = uuid.UUID(hh.json()["member"]["id"])
+
+    single = (
+        await client.post(
+            "/api/v1/chores",
+            headers=headers,
+            json={"title": "Mop", "completion_type": "single_weekly", "effort_weight": 2},
+        )
+    ).json()
+    duty = (
+        await client.post(
+            "/api/v1/chores",
+            headers=headers,
+            json={"title": "Trash", "completion_type": "continuous_duty", "effort_weight": 1},
+        )
+    ).json()
+
+    asg_list = (await client.get("/api/v1/chores/assignments", headers=headers)).json()
+    single_a = next(a for a in asg_list if a["chore_id"] == single["id"])
+    duty_a = next(a for a in asg_list if a["chore_id"] == duty["id"])
+    assert duty_a["duty_instances_count"] == 0
+
+    # Logging on single_weekly chore rejected
+    bad_type = await client.post(
+        f"/api/v1/chores/assignments/{single_a['id']}/log",
+        headers=headers,
+        json={"note": "nope"},
+    )
+    assert bad_type.status_code == 400
+
+    # Log 2 duty instances
+    for i in range(2):
+        r = await client.post(
+            f"/api/v1/chores/assignments/{duty_a['id']}/log",
+            headers=headers,
+            json={"note": f"run {i+1}"},
+        )
+        assert r.status_code == 201
+        assert r.json()["log_type"] == "duty_instance"
+
+    # Insert a swap log directly on the same assignment: must NOT be counted in duty_instances_count
+    db_session.add(
+        ChoreLog(
+            assignment_id=uuid.UUID(duty_a["id"]),
+            actor_member_id=alice_id,
+            log_type="swap",
+            note="Swapped duty",
+        )
+    )
+    await db_session.commit()
+
+    refreshed = (await client.get("/api/v1/chores/assignments", headers=headers)).json()
+    refreshed_duty = next(a for a in refreshed if a["chore_id"] == duty["id"])
+    assert refreshed_duty["duty_instances_count"] == 2
+
+    # Completing duty blocks further logging
+    await client.post(f"/api/v1/chores/assignments/{duty_a['id']}/claim", headers=headers)
+    await client.post(f"/api/v1/chores/assignments/{duty_a['id']}/complete", headers=headers)
+    bad_status = await client.post(
+        f"/api/v1/chores/assignments/{duty_a['id']}/log",
+        headers=headers,
+        json={"note": "after complete"},
+    )
+    assert bad_status.status_code == 400
+
+

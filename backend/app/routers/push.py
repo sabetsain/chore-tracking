@@ -64,12 +64,20 @@ async def subscribe(
 @router.delete("/unsubscribe", status_code=status.HTTP_204_NO_CONTENT)
 async def unsubscribe(
     data: Optional[PushSubscriptionDelete] = None,
+    all: bool = False,
     current_member: Member = Depends(get_current_member),
     db: AsyncSession = Depends(get_db),
 ):
+    endpoint = data.endpoint.strip() if data and data.endpoint else None
+    if not endpoint and not all:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Either an endpoint in the request body or ?all=true is required",
+        )
+
     stmt = delete(PushSubscription).where(PushSubscription.member_id == current_member.id)
-    if data and data.endpoint:
-        stmt = stmt.where(PushSubscription.endpoint == data.endpoint)
+    if endpoint:
+        stmt = stmt.where(PushSubscription.endpoint == endpoint)
 
     await db.execute(stmt)
     await db.commit()

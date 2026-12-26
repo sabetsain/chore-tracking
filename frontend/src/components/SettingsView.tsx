@@ -33,6 +33,7 @@ interface SettingsViewProps {
   pushEnabled?: boolean;
   pushSupported?: boolean;
   pushLoading?: boolean;
+  pushError?: string | null;
   onTogglePush?: () => Promise<any>;
 }
 
@@ -45,10 +46,10 @@ export function SettingsView({
   pushEnabled = false,
   pushSupported = true,
   pushLoading = false,
+  pushError = null,
   onTogglePush,
 }: SettingsViewProps) {
   const [regenerating, setRegenerating] = useState(false);
-  const [currentCode, setCurrentCode] = useState(household.invite_code);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [togglingAway, setTogglingAway] = useState(false);
@@ -63,10 +64,11 @@ export function SettingsView({
   const wakeLock = useWakeLock();
   const isAdmin = member.role === 'admin';
   const isAway = member.status === 'away';
+  const inviteCode = household.invite_code;
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(currentCode);
+      await navigator.clipboard.writeText(inviteCode);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -77,7 +79,7 @@ export function SettingsView({
   const handleShare = async () => {
     const shareData = {
       title: `Join ${household.name} on Household Logbook`,
-      text: `Join our household on Household Logbook using invite code: ${currentCode}`,
+      text: `Join our household on Household Logbook using invite code: ${inviteCode}`,
       url: typeof window !== 'undefined' ? window.location.origin : '',
     };
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
@@ -98,10 +100,7 @@ export function SettingsView({
     setRegenerating(true);
     setError(null);
     try {
-      const newCode = await onRegenerateCode();
-      if (newCode) {
-        setCurrentCode(newCode);
-      }
+      await onRegenerateCode();
     } catch (err: any) {
       setError(err.message || 'Failed to regenerate invite code');
     } finally {
@@ -186,7 +185,7 @@ export function SettingsView({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <span className="font-mono text-base font-bold tracking-wider px-3 py-1 bg-paper-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 rounded-lg text-ink-navy dark:text-slate-100 shadow-paper-sm">
-                {currentCode}
+                {inviteCode}
               </span>
               <button
                 type="button"
@@ -432,6 +431,15 @@ export function SettingsView({
                 </button>
               )}
             </div>
+            {pushError && (
+              <div
+                role="alert"
+                className="p-2.5 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-stamp-dirty dark:text-red-300 text-xs flex items-center gap-2 font-sans font-medium"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{pushError}</span>
+              </div>
+            )}
           </div>
         )}
       </PaperCard>

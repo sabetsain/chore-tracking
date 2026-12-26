@@ -90,4 +90,16 @@ describe('AddApplianceModal (Iteration 1 lockstep checks)', () => {
       })
     );
   });
+
+  it('clears empty/NaN timer input safely and clamps values to 1..720', async () => {
+    const user = userEvent.setup();
+    render(<AddApplianceModal isOpen={true} onClose={mockOnClose} onSave={mockOnSave} />);
+
+    const durationInput = screen.getByLabelText(/default duration/i) as HTMLInputElement;
+    await user.clear(durationInput);
+    expect(durationInput.value).toBe('');
+
+    await user.type(durationInput, '999');
+    expect(durationInput.value).toBe('720');
+  });
 });

@@ -171,7 +171,25 @@ async def regenerate_invite_code(
 
     household.invite_code = new_invite_code
     await db.commit()
+    await ws_manager.broadcast(
+        household_id=household_id,
+        event="INVITE_CODE_REGENERATED",
+        data={"household_id": str(household_id), "invite_code": new_invite_code},
+    )
     return InviteCodeResponse(invite_code=new_invite_code)
+
+
+async def list_members(
+    db: AsyncSession,
+    household_id: uuid.UUID,
+) -> list[Member]:
+    stmt = (
+        select(Member)
+        .where(Member.household_id == household_id)
+        .order_by(Member.created_at.asc(), Member.id.asc())
+    )
+    res = await db.execute(stmt)
+    return list(res.scalars().all())
 
 
 async def login_member(

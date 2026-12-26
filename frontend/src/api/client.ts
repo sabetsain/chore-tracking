@@ -14,7 +14,7 @@ import {
 
 const API_BASE = '/api/v1';
 
-class ApiError extends Error {
+export class ApiError extends Error {
   status: number;
   data: any;
 
@@ -96,6 +96,8 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  listMembers: () => request<Member[]>('/members'),
+
   getMe: () => request<MemberMe>('/members/me'),
 
   updateMyStatus: (data: { status: 'active' | 'away'; away_until?: string | null }) =>
@@ -153,11 +155,6 @@ export const api = {
       }),
     });
   },
-
-  deleteAppliance: (applianceId: string) =>
-    request<void>(`/appliances/${applianceId}`, {
-      method: 'DELETE',
-    }),
 
   getApplianceHistory: (applianceId: string) =>
     request<ApplianceStateLog[]>(`/appliances/${applianceId}/history`),
@@ -265,9 +262,15 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  unsubscribePush: (data?: { endpoint?: string }) =>
-    request<void>('/push/unsubscribe', {
+  unsubscribePush: (data: { endpoint: string } | { all: true }) => {
+    if ('endpoint' in data) {
+      return request<void>('/push/unsubscribe', {
+        method: 'DELETE',
+        body: JSON.stringify({ endpoint: data.endpoint }),
+      });
+    }
+    return request<void>('/push/unsubscribe?all=true', {
       method: 'DELETE',
-      body: data ? JSON.stringify(data) : undefined,
-    }),
+    });
+  },
 };

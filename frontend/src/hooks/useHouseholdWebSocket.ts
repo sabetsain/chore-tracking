@@ -61,6 +61,12 @@ export function useHouseholdWebSocket({
               }
               break;
 
+            case 'INVITE_CODE_REGENERATED':
+              if (onHouseholdChangedRef.current) {
+                onHouseholdChangedRef.current();
+              }
+              break;
+
             case 'MEMBER_STATUS_CHANGED':
               queryClient.invalidateQueries({ queryKey: ['members'] });
               queryClient.invalidateQueries({ queryKey: ['chores'] });

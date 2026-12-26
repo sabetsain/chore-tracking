@@ -24,9 +24,7 @@ export function useWakeLock(): UseWakeLockResult {
 
       lock.addEventListener?.('release', () => {
         wakeLockRef.current = null;
-        if (!shouldBeActiveRef.current) {
-          setIsActive(false);
-        }
+        setIsActive(false);
       });
       return true;
     } catch {

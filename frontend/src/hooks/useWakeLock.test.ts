@@ -77,4 +77,26 @@ describe('useWakeLock', () => {
     });
     expect(result.current.isActive).toBe(false);
   });
+
+  it('sets isActive=false when the OS fires the release event unexpectedly', async () => {
+    let releaseHandler: (() => void) | undefined;
+    mockLock.addEventListener = vi.fn((event: string, cb: () => void) => {
+      if (event === 'release') {
+        releaseHandler = cb;
+      }
+    });
+
+    const { result } = renderHook(() => useWakeLock());
+
+    await act(async () => {
+      await result.current.requestWakeLock();
+    });
+    expect(result.current.isActive).toBe(true);
+
+    act(() => {
+      releaseHandler?.();
+    });
+
+    expect(result.current.isActive).toBe(false);
+  });
 });

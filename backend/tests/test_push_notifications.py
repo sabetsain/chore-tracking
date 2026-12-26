@@ -301,3 +301,76 @@ async def test_chore_assignment_triggers_push_notification(client: AsyncClient, 
         assert mock_webpush.called
         data_str = mock_webpush.call_args.kwargs["data"]
         assert "Trash" in data_str or "chore" in data_str.lower()
+
+
+@pytest.mark.asyncio
+async def test_push_unsubscribe_requires_endpoint_or_all_flag(
+    client: AsyncClient, db_session: AsyncSession
+):
+    res = await client.post("/api/v1/households", json={"name": "Unsub House", "nickname": "Alice"})
+    headers = {"Authorization": f"Bearer {res.json()['access_token']}"}
+    hh_id = uuid.UUID(res.json()["household"]["id"])
+    mem_id = uuid.UUID(res.json()["member"]["id"])
+
+    db_session.add_all(
+        [
+            PushSubscription(
+                member_id=mem_id,
+                household_id=hh_id,
+                endpoint="https://push.test/d1",
+                p256dh_key="k1",
+                auth_key="a1",
+            ),
+            PushSubscription(
+                member_id=mem_id,
+                household_id=hh_id,
+                endpoint="https://push.test/d2",
+                p256dh_key="k2",
+                auth_key="a2",
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    # Empty DELETE rejected with 400 (does not wipe devices)
+    bad = await client.delete("/api/v1/push/unsubscribe", headers=headers)
+    assert bad.status_code == 400
+    remaining = (
+        await db_session.execute(select(PushSubscription).where(PushSubscription.member_id == mem_id))
+    ).scalars().all()
+    assert len(remaining) == 2
+
+    # Specific endpoint deletes only that device
+    one = await client.request(
+        "DELETE",
+        "/api/v1/push/unsubscribe",
+        json={"endpoint": "https://push.test/d1"},
+        headers=headers,
+    )
+    assert one.status_code == 204
+    remaining = (
+        await db_session.execute(select(PushSubscription).where(PushSubscription.member_id == mem_id))
+    ).scalars().all()
+    assert [s.endpoint for s in remaining] == ["https://push.test/d2"]
+
+    # ?all=true deletes all remaining devices for caller
+    all_del = await client.delete("/api/v1/push/unsubscribe?all=true", headers=headers)
+    assert all_del.status_code == 204
+    remaining = (
+        await db_session.execute(select(PushSubscription).where(PushSubscription.member_id == mem_id))
+    ).scalars().all()
+    assert len(remaining) == 0
+
+
+def test_appliance_push_payload_includes_id_and_to_state():
+    from app.services.push_service import create_appliance_payload, create_appliance_timer_payload
+
+    app_id = uuid.uuid4()
+    p1 = create_appliance_payload("Washer", appliance_id=app_id, to_state="empty")
+    assert p1["data"]["appliance_id"] == str(app_id)
+    assert p1["data"]["to_state"] == "empty"
+
+    p2 = create_appliance_timer_payload("Dryer", appliance_id=app_id, to_state="needs_attention")
+    assert p2["data"]["appliance_id"] == str(app_id)
+    assert p2["data"]["to_state"] == "needs_attention"
+

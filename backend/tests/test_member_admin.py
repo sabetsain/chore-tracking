@@ -365,3 +365,48 @@ async def test_delete_last_admin_rejected_and_second_admin_allowed(
     assert del_res.status_code == 204
     assert await db_session.get(Member, admin2_id) is None
 
+
+@pytest.mark.asyncio
+async def test_list_members_endpoint_scoped_to_household(client: AsyncClient):
+    h1 = await client.post("/api/v1/households", json={"name": "Members H1", "nickname": "Alice"})
+    t1 = h1.json()["access_token"]
+    code1 = h1.json()["household"]["invite_code"]
+    await client.post("/api/v1/households/join", json={"invite_code": code1, "nickname": "Bob"})
+
+    h2 = await client.post("/api/v1/households", json={"name": "Members H2", "nickname": "Carol"})
+    t2 = h2.json()["access_token"]
+
+    unauth = await client.get("/api/v1/members")
+    assert unauth.status_code == 401
+
+    res1 = await client.get("/api/v1/members", headers={"Authorization": f"Bearer {t1}"})
+    assert res1.status_code == 200
+    assert [m["nickname"] for m in res1.json()] == ["Alice", "Bob"]
+
+    res2 = await client.get("/api/v1/members", headers={"Authorization": f"Bearer {t2}"})
+    assert res2.status_code == 200
+    assert [m["nickname"] for m in res2.json()] == ["Carol"]
+
+
+@pytest.mark.asyncio
+async def test_regenerate_invite_code_broadcasts_ws_event(client: AsyncClient):
+    from unittest.mock import AsyncMock, patch
+
+    hh = await client.post("/api/v1/households", json={"name": "WS Invite House", "nickname": "Admin"})
+    token = hh.json()["access_token"]
+    hh_id = hh.json()["household"]["id"]
+
+    with patch("app.services.household_service.ws_manager.broadcast", new_callable=AsyncMock) as mock_broadcast:
+        res = await client.patch(
+            "/api/v1/households/invite-code",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert res.status_code == 200
+        new_code = res.json()["invite_code"]
+        mock_broadcast.assert_awaited_once()
+        kwargs = mock_broadcast.call_args.kwargs
+        assert str(kwargs["household_id"]) == hh_id
+        assert kwargs["event"] == "INVITE_CODE_REGENERATED"
+        assert kwargs["data"] == {"household_id": hh_id, "invite_code": new_code}
+
+

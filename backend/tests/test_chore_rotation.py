@@ -517,3 +517,112 @@ async def test_get_assignments_default_current_week(client: AsyncClient):
     assigned_date = date.fromisoformat(data[0]["week_start_date"])
     assert assigned_date.weekday() == 6
 
+
+@pytest.mark.asyncio
+async def test_reshuffle_inactive_guard_and_push_on_reshuffle(client: AsyncClient):
+    from unittest.mock import AsyncMock, patch
+
+    hh = await client.post("/api/v1/households", json={"name": "Reshuffle Guard", "nickname": "Alice"})
+    headers = {"Authorization": f"Bearer {hh.json()['access_token']}"}
+    code = hh.json()["household"]["invite_code"]
+    await client.post("/api/v1/households/join", json={"invite_code": code, "nickname": "Bob"})
+
+    # Reshuffle while inactive -> 400
+    inactive_res = await client.post("/api/v1/chores/rotation/reshuffle", headers=headers)
+    assert inactive_res.status_code == 400
+    assert "not active" in inactive_res.json()["detail"].lower()
+
+    await client.post("/api/v1/chores/rotation/activate", headers=headers)
+    await client.post("/api/v1/chores", headers=headers, json={"title": "Clean Bath", "effort_weight": 3})
+
+    # Reassign so reshuffle actually changes owner, then verify push alert fires
+    assignments = (await client.get("/api/v1/chores/assignments", headers=headers)).json()
+    members = (await client.get("/api/v1/members", headers=headers)).json()
+    other_member = next(m for m in members if m["id"] != assignments[0]["member_id"])
+    await client.patch(
+        f"/api/v1/chores/assignments/{assignments[0]['id']}/reassign",
+        headers=headers,
+        json={"member_id": other_member["id"]},
+    )
+
+    with patch("app.services.push_service.notify_member_chore_assignment", new_callable=AsyncMock) as mock_notify:
+        ok_res = await client.post("/api/v1/chores/rotation/reshuffle", headers=headers)
+        assert ok_res.status_code == 200
+        assert mock_notify.await_count >= 1
+
+
+@pytest.mark.asyncio
+async def test_reassign_rejects_away_target_and_completed_and_notifies(client: AsyncClient):
+    from unittest.mock import AsyncMock, patch
+
+    hh = await client.post("/api/v1/households", json={"name": "Reassign Guard", "nickname": "Alice"})
+    alice_headers = {"Authorization": f"Bearer {hh.json()['access_token']}"}
+    code = hh.json()["household"]["invite_code"]
+
+    bob = await client.post("/api/v1/households/join", json={"invite_code": code, "nickname": "Bob"})
+    bob_id = bob.json()["member"]["id"]
+    bob_headers = {"Authorization": f"Bearer {bob.json()['access_token']}"}
+
+    await client.post("/api/v1/chores/rotation/activate", headers=alice_headers)
+    await client.post("/api/v1/chores", headers=alice_headers, json={"title": "Vacuum", "effort_weight": 2})
+    a_id = (await client.get("/api/v1/chores/assignments", headers=alice_headers)).json()[0]["id"]
+
+    # Bob goes away -> reassigning to Bob fails 400
+    await client.patch("/api/v1/members/me/status", headers=bob_headers, json={"status": "away"})
+    away_res = await client.patch(
+        f"/api/v1/chores/assignments/{a_id}/reassign",
+        headers=alice_headers,
+        json={"member_id": bob_id},
+    )
+    assert away_res.status_code == 400
+
+    # Bob returns active -> reassign notifies Bob
+    await client.patch("/api/v1/members/me/status", headers=bob_headers, json={"status": "active"})
+    with patch("app.services.push_service.notify_member_chore_assignment", new_callable=AsyncMock) as mock_notify:
+        ok_res = await client.patch(
+            f"/api/v1/chores/assignments/{a_id}/reassign",
+            headers=alice_headers,
+            json={"member_id": bob_id},
+        )
+        assert ok_res.status_code == 200
+        mock_notify.assert_awaited_once()
+        assert str(mock_notify.call_args.kwargs["member_id"]) == bob_id
+
+    # Completed assignment cannot be reassigned
+    await client.post(f"/api/v1/chores/assignments/{a_id}/complete", headers=bob_headers)
+    comp_res = await client.patch(
+        f"/api/v1/chores/assignments/{a_id}/reassign",
+        headers=alice_headers,
+        json={"member_id": hh.json()["member"]["id"]},
+    )
+    assert comp_res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_mid_week_create_chore_places_in_lowest_current_bucket(client: AsyncClient):
+    hh = await client.post("/api/v1/households", json={"name": "Bucket House", "nickname": "Alice"})
+    headers = {"Authorization": f"Bearer {hh.json()['access_token']}"}
+    alice_id = hh.json()["member"]["id"]
+    code = hh.json()["household"]["invite_code"]
+    bob = await client.post("/api/v1/households/join", json={"invite_code": code, "nickname": "Bob"})
+    bob_id = bob.json()["member"]["id"]
+
+    await client.post("/api/v1/chores/rotation/activate", headers=headers)
+
+    # Create a heavy chore (weight 5) and ensure Alice holds it (Alice=5, Bob=0)
+    c1 = (await client.post("/api/v1/chores", headers=headers, json={"title": "Deep Clean", "effort_weight": 5})).json()
+    asg1 = (await client.get("/api/v1/chores/assignments", headers=headers)).json()[0]
+    await client.patch(f"/api/v1/chores/assignments/{asg1['id']}/reassign", headers=headers, json={"member_id": alice_id})
+
+    # Add a mid-week chore (weight 2): must go to Bob (lowest current bucket = 0)
+    c2 = (await client.post("/api/v1/chores", headers=headers, json={"title": "Wipe Counters", "effort_weight": 2})).json()
+    asgs = {a["chore_id"]: a for a in (await client.get("/api/v1/chores/assignments", headers=headers)).json()}
+    assert asgs[c1["id"]]["member_id"] == alice_id
+    assert asgs[c2["id"]]["member_id"] == bob_id
+
+    # Add another chore (weight 2): Bob now has 2, Alice has 5 -> must also go to Bob!
+    c3 = (await client.post("/api/v1/chores", headers=headers, json={"title": "Trash", "effort_weight": 2})).json()
+    asgs = {a["chore_id"]: a for a in (await client.get("/api/v1/chores/assignments", headers=headers)).json()}
+    assert asgs[c3["id"]]["member_id"] == bob_id
+
+
