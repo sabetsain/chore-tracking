@@ -8,16 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models import Appliance, ApplianceStateLog, ChoreAssignment, Household, Member, PushSubscription
 from app.websocket import ws_manager
-
-
-class MockWebSocket:
-    """Mock WebSocket to capture broadcasts during multi-client simulation."""
-    def __init__(self, name: str):
-        self.name = name
-        self.messages: list[dict] = []
-
-    async def send_json(self, data: dict):
-        self.messages.append(data)
+from tests.conftest import MockWebSocket
 
 
 @pytest.mark.asyncio
@@ -29,11 +20,11 @@ async def test_full_roommate_lifecycle_simulation(client: AsyncClient, db_sessio
     3. Push subscriptions registered and WebSocket clients connected for all 3 roommates.
     4. Admin creates weekly chores ('Kitchen Deep Clean', 'Trash & Recycling', 'Bathroom Sanitization').
     5. Weekly chore assignments generated with round-robin distribution and push notifications.
-    6. Roommate 1 starts Dishwasher cycle (empty -> dirty -> running).
-    7. IoT smart plug sensor webhook reports power drop (<5W) -> Dishwasher transitions to clean_needs_emptying.
-    8. Web push notification sent to household members that Dishwasher is clean.
-    9. Roommate 2 empties Dishwasher (clean_needs_emptying -> empty).
-    10. Appliance state history verified with full audit trail (manual and sensor triggers).
+    6. Roommate 1 starts Dishwasher cycle with a 60m timer (dirty -> running).
+    7. Roommate 1 confirms Dishwasher cycle completion (running -> needs_attention).
+    8. Web push notification sent to household members that Dishwasher needs attention.
+    9. Roommate 2 empties Dishwasher (needs_attention -> dirty).
+    10. Appliance state history verified with full manual audit trail.
     11. Roommate 1 logs 2 instances of continuous duty ('Trash & Recycling').
     12. Roommate 3 goes 'away' -> their assigned chore moves into 'Up for Grabs' pool.
     13. Roommate 1 claims Jordan's chore from Up for Grabs pool.
@@ -264,21 +255,21 @@ async def test_full_roommate_lifecycle_simulation(client: AsyncClient, db_sessio
             assert app_events[-1]["data"]["current_state"] == "running"
 
         # =========================================================================
-        # STEP 6: IoT sensor webhook triggers power drop (<5W) -> Dishwasher clean (needs_attention)
+        # STEP 6: Roommate 1 (Alex) manually confirms Dishwasher cycle finished (running -> needs_attention)
         # =========================================================================
         mock_webpush.reset_mock()
         ws_r1.messages.clear()
         ws_r2.messages.clear()
         ws_r3.messages.clear()
 
-        sensor_res = await client.post(
+        confirm_res = await client.post(
             f"/api/v1/appliances/{dishwasher_id}/state",
             json={"to_state": "needs_attention"},
             headers=r1_headers,
         )
-        assert sensor_res.status_code == 200
-        assert sensor_res.json()["current_state"] == "needs_attention"
-        assert sensor_res.json()["updated_by_member_id"] == r1_id
+        assert confirm_res.status_code == 200
+        assert confirm_res.json()["current_state"] == "needs_attention"
+        assert confirm_res.json()["updated_by_member_id"] == r1_id
 
         # Verify WebSocket broadcast to all roommates
         for ws in [ws_r1, ws_r2, ws_r3]:

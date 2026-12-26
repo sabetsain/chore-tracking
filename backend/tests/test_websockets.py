@@ -1,16 +1,14 @@
 import time
 import uuid
-from unittest.mock import patch
 
 import pytest
-from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.events import get_push_session_factory
 from app.main import app
 from app.websocket import _get_ws_session_factory, _ws_tickets, reset_ws_tickets, ws_manager
+from tests.conftest import MockWebSocket
 
 
 @pytest.fixture(autouse=True)
@@ -73,17 +71,14 @@ async def test_ws_connection_rejected_with_invalid_or_expired_ticket(db_session:
 
 @pytest.mark.asyncio
 async def test_ws_connection_rejected_for_wrong_household_4003(
-    client: AsyncClient, db_session: AsyncSession
+    client: AsyncClient, db_session: AsyncSession, make_household
 ):
     _override_ws_factory(db_session)
-    res_a = await client.post("/api/v1/households", json={"name": "House A", "nickname": "Alice"})
-    token_a = res_a.json()["access_token"]
-    res_b = await client.post("/api/v1/households", json={"name": "House B", "nickname": "Bob"})
-    household_b_id = res_b.json()["household"]["id"]
+    hh_a = await make_household(name="House A", nickname="Alice")
+    hh_b = await make_household(name="House B", nickname="Bob")
+    household_b_id = hh_b["household"]["id"]
 
-    ticket_res = await client.post(
-        "/api/v1/ws/ticket", headers={"Authorization": f"Bearer {token_a}"}
-    )
+    ticket_res = await client.post("/api/v1/ws/ticket", headers=hh_a["headers"])
     assert ticket_res.status_code == 200
     assert ticket_res.json()["expires_in"] == 30
     ticket = ticket_res.json()["ticket"]
@@ -97,16 +92,13 @@ async def test_ws_connection_rejected_for_wrong_household_4003(
 
 @pytest.mark.asyncio
 async def test_ws_ticket_single_use_and_ping_pong(
-    client: AsyncClient, db_session: AsyncSession
+    client: AsyncClient, db_session: AsyncSession, make_household
 ):
     _override_ws_factory(db_session)
-    res = await client.post("/api/v1/households", json={"name": "My House", "nickname": "Alice"})
-    token = res.json()["access_token"]
-    household_id = res.json()["household"]["id"]
+    hh = await make_household(name="My House", nickname="Alice")
+    household_id = hh["household"]["id"]
 
-    ticket_res = await client.post(
-        "/api/v1/ws/ticket", headers={"Authorization": f"Bearer {token}"}
-    )
+    ticket_res = await client.post("/api/v1/ws/ticket", headers=hh["headers"])
     assert ticket_res.status_code == 200
     ticket = ticket_res.json()["ticket"]
 
@@ -122,37 +114,23 @@ async def test_ws_ticket_single_use_and_ping_pong(
         assert msg["code"] == 4001
 
 
-class MockWebSocket:
-    def __init__(self):
-        self.messages = []
-        self.closed_code = None
-
-    async def send_json(self, data):
-        self.messages.append(data)
-
-    async def close(self, code: int = 1000, reason: str = ""):
-        self.closed_code = code
-
-
 @pytest.mark.asyncio
-async def test_ws_broadcast_appliance_state_changed(client: AsyncClient):
-    res = await client.post("/api/v1/households", json={"name": "Smart House", "nickname": "Alice"})
-    token = res.json()["access_token"]
-    household_id = uuid.UUID(res.json()["household"]["id"])
-    member_id = uuid.UUID(res.json()["member"]["id"])
-    headers = {"Authorization": f"Bearer {token}"}
+async def test_ws_broadcast_appliance_state_changed(client: AsyncClient, make_household):
+    hh = await make_household(name="Smart House", nickname="Alice")
+    household_id = uuid.UUID(hh["household"]["id"])
+    member_id = uuid.UUID(hh["member"]["id"])
 
     mock_ws = MockWebSocket()
     ws_manager.active_connections[household_id] = {mock_ws: member_id}
 
-    appliances_res = await client.get("/api/v1/appliances", headers=headers)
+    appliances_res = await client.get("/api/v1/appliances", headers=hh["headers"])
     dishwasher = next(a for a in appliances_res.json() if a["type"] == "dishwasher")
     dishwasher_id = dishwasher["id"]
 
     update_res = await client.post(
         f"/api/v1/appliances/{dishwasher_id}/state",
         json={"to_state": "running", "timer_duration_minutes": 60},
-        headers=headers,
+        headers=hh["headers"],
     )
     assert update_res.status_code == 200
 
@@ -166,60 +144,73 @@ async def test_ws_broadcast_appliance_state_changed(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_ws_broadcast_sensor_event(client: AsyncClient):
-    res = await client.post("/api/v1/households", json={"name": "Sensor House", "nickname": "Alice"})
-    token = res.json()["access_token"]
-    household_id = uuid.UUID(res.json()["household"]["id"])
-    member_id = uuid.UUID(res.json()["member"]["id"])
-    headers = {"Authorization": f"Bearer {token}"}
+async def test_ws_broadcast_appliance_manual_confirmation_and_reset(
+    client: AsyncClient, make_household
+):
+    """Verify human-in-the-loop manual confirmation and reset broadcast APPLIANCE_STATE_CHANGED."""
+    hh = await make_household(name="Manual Confirm House", nickname="Alice")
+    household_id = uuid.UUID(hh["household"]["id"])
+    member_id = uuid.UUID(hh["member"]["id"])
 
     mock_ws = MockWebSocket()
     ws_manager.active_connections[household_id] = {mock_ws: member_id}
 
-    appliances_res = await client.get("/api/v1/appliances", headers=headers)
+    appliances_res = await client.get("/api/v1/appliances", headers=hh["headers"])
     washer = next(a for a in appliances_res.json() if a["type"] == "washer")
     washer_id = washer["id"]
 
-    state_res = await client.post(
+    # Start running with timer, then manually confirm completion, then reset
+    run_res = await client.post(
         f"/api/v1/appliances/{washer_id}/state",
-        headers=headers,
+        headers=hh["headers"],
         json={"to_state": "running", "timer_duration_minutes": 45},
     )
-    assert state_res.status_code == 200
+    assert run_res.status_code == 200
+    assert mock_ws.messages[-1]["data"]["current_state"] == "running"
 
-    assert len(mock_ws.messages) >= 1
-    event = mock_ws.messages[-1]
-    assert event["event"] == "APPLIANCE_STATE_CHANGED"
-    assert event["data"]["current_state"] == "running"
+    confirm_res = await client.post(
+        f"/api/v1/appliances/{washer_id}/state",
+        headers=hh["headers"],
+        json={"to_state": "needs_attention"},
+    )
+    assert confirm_res.status_code == 200
+    assert mock_ws.messages[-1]["event"] == "APPLIANCE_STATE_CHANGED"
+    assert mock_ws.messages[-1]["data"]["current_state"] == "needs_attention"
+
+    reset_res = await client.post(
+        f"/api/v1/appliances/{washer_id}/reset",
+        headers=hh["headers"],
+    )
+    assert reset_res.status_code == 200
+    assert mock_ws.messages[-1]["event"] == "APPLIANCE_STATE_CHANGED"
+    assert mock_ws.messages[-1]["data"]["current_state"] == "empty"
 
     ws_manager.disconnect(household_id, mock_ws)
 
 
 @pytest.mark.asyncio
-async def test_ws_broadcast_chore_events(client: AsyncClient):
-    res = await client.post("/api/v1/households", json={"name": "Chore House", "nickname": "Alice"})
-    token = res.json()["access_token"]
-    household_id = uuid.UUID(res.json()["household"]["id"])
-    member_id = uuid.UUID(res.json()["member"]["id"])
-    headers = {"Authorization": f"Bearer {token}"}
+async def test_ws_broadcast_chore_events(client: AsyncClient, make_household, make_chore):
+    hh = await make_household(name="Chore House", nickname="Alice")
+    household_id = uuid.UUID(hh["household"]["id"])
+    member_id = uuid.UUID(hh["member"]["id"])
 
     mock_ws = MockWebSocket()
     ws_manager.active_connections[household_id] = {mock_ws: member_id}
 
-    chore_res = await client.post(
-        "/api/v1/chores",
-        json={"title": "Mop Kitchen", "effort_weight": 2, "completion_type": "continuous_duty"},
-        headers=headers,
+    await make_chore(
+        hh["headers"],
+        title="Mop Kitchen",
+        effort_weight=2,
+        completion_type="continuous_duty",
     )
-    assert chore_res.status_code == 201
     assert any(m["event"] == "CHORE_UPDATED" for m in mock_ws.messages)
 
-    assign_res = await client.get("/api/v1/chores/assignments", headers=headers)
+    assign_res = await client.get("/api/v1/chores/assignments", headers=hh["headers"])
     assignment_id = assign_res.json()[0]["id"]
 
     mock_ws.messages.clear()
     claim_res = await client.post(
-        f"/api/v1/chores/assignments/{assignment_id}/claim", headers=headers
+        f"/api/v1/chores/assignments/{assignment_id}/claim", headers=hh["headers"]
     )
     assert claim_res.status_code == 200
     assert any(
@@ -231,7 +222,7 @@ async def test_ws_broadcast_chore_events(client: AsyncClient):
     log_res = await client.post(
         f"/api/v1/chores/assignments/{assignment_id}/log",
         json={"note": "Cleaned thoroughly"},
-        headers=headers,
+        headers=hh["headers"],
     )
     assert log_res.status_code == 201
     assert len(mock_ws.messages) >= 1
@@ -239,7 +230,7 @@ async def test_ws_broadcast_chore_events(client: AsyncClient):
 
     mock_ws.messages.clear()
     comp_res = await client.post(
-        f"/api/v1/chores/assignments/{assignment_id}/complete", headers=headers
+        f"/api/v1/chores/assignments/{assignment_id}/complete", headers=hh["headers"]
     )
     assert comp_res.status_code == 200
     assert len(mock_ws.messages) >= 1
@@ -249,23 +240,20 @@ async def test_ws_broadcast_chore_events(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_ws_broadcast_member_status_changed_and_disconnect_on_delete(client: AsyncClient):
-    res = await client.post("/api/v1/households", json={"name": "Member House", "nickname": "Alice"})
-    token = res.json()["access_token"]
-    household_id = uuid.UUID(res.json()["household"]["id"])
-    alice_id = uuid.UUID(res.json()["member"]["id"])
-    invite_code = res.json()["household"]["invite_code"]
-    headers = {"Authorization": f"Bearer {token}"}
+async def test_ws_broadcast_member_status_changed_and_disconnect_on_delete(
+    client: AsyncClient, make_household, make_member
+):
+    hh = await make_household(name="Member House", nickname="Alice")
+    household_id = uuid.UUID(hh["household"]["id"])
+    alice_id = uuid.UUID(hh["member"]["id"])
+    invite_code = hh["household"]["invite_code"]
 
     mock_alice = MockWebSocket()
     ws_manager.active_connections[household_id] = {mock_alice: alice_id}
 
     # Join emits action='joined' + member_id
-    join_res = await client.post(
-        "/api/v1/households/join",
-        json={"invite_code": invite_code, "nickname": "Bob"},
-    )
-    bob_id = uuid.UUID(join_res.json()["member"]["id"])
+    bob = await make_member(invite_code=invite_code, nickname="Bob")
+    bob_id = uuid.UUID(bob["member"]["id"])
     assert any(
         m["event"] == "MEMBER_STATUS_CHANGED"
         and m["data"].get("action") == "joined"
@@ -281,7 +269,7 @@ async def test_ws_broadcast_member_status_changed_and_disconnect_on_delete(clien
     status_res = await client.patch(
         "/api/v1/members/me/status",
         json={"status": "away", "away_until": "2026-09-01T00:00:00Z"},
-        headers=headers,
+        headers=hh["headers"],
     )
     assert status_res.status_code == 200
     event = mock_alice.messages[-1]
@@ -291,7 +279,7 @@ async def test_ws_broadcast_member_status_changed_and_disconnect_on_delete(clien
     assert event["data"]["member_id"] == str(alice_id)
 
     # Deleting Bob disconnects Bob's socket with code 4001 while keeping Alice connected
-    del_res = await client.delete(f"/api/v1/members/{bob_id}", headers=headers)
+    del_res = await client.delete(f"/api/v1/members/{bob_id}", headers=hh["headers"])
     assert del_res.status_code == 204
     assert mock_bob.closed_code == 4001
     assert mock_alice.closed_code is None
@@ -302,16 +290,14 @@ async def test_ws_broadcast_member_status_changed_and_disconnect_on_delete(clien
 
 
 @pytest.mark.asyncio
-async def test_ws_household_isolation(client: AsyncClient):
-    res1 = await client.post("/api/v1/households", json={"name": "House 1", "nickname": "Alice"})
-    token1 = res1.json()["access_token"]
-    hh1_id = uuid.UUID(res1.json()["household"]["id"])
-    m1_id = uuid.UUID(res1.json()["member"]["id"])
-    headers1 = {"Authorization": f"Bearer {token1}"}
+async def test_ws_household_isolation(client: AsyncClient, make_household):
+    hh1 = await make_household(name="House 1", nickname="Alice")
+    hh1_id = uuid.UUID(hh1["household"]["id"])
+    m1_id = uuid.UUID(hh1["member"]["id"])
 
-    res2 = await client.post("/api/v1/households", json={"name": "House 2", "nickname": "Bob"})
-    hh2_id = uuid.UUID(res2.json()["household"]["id"])
-    m2_id = uuid.UUID(res2.json()["member"]["id"])
+    hh2 = await make_household(name="House 2", nickname="Bob")
+    hh2_id = uuid.UUID(hh2["household"]["id"])
+    m2_id = uuid.UUID(hh2["member"]["id"])
 
     mock_ws1 = MockWebSocket()
     mock_ws2 = MockWebSocket()
@@ -321,7 +307,7 @@ async def test_ws_household_isolation(client: AsyncClient):
     status_res = await client.patch(
         "/api/v1/members/me/status",
         json={"status": "away"},
-        headers=headers1,
+        headers=hh1["headers"],
     )
     assert status_res.status_code == 200
 

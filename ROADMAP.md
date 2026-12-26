@@ -281,7 +281,7 @@ An open, shared interactive canvas integrated into the left page spread or an am
 
 | Feature Phase | Name | Target Capabilities | Status |
 | :--- | :--- | :--- | :--- |
-| **Phase 0 (Active)** | **Architectural Hardening & Debt Remediation** | Fix data-integrity cascades, last-admin guard, duplicate-step deadlock, missing `GET /members` & `duty_instances_count`, `sw.js` push + server-side timer alerts, `UnitOfWork`, unified audio, and `DESIGN.md` compliance (`docs/architecture-review-report.md`). | **Active Priority (Required before any expansion per `INTENT.md`)** |
+| **Phase 0** | **Architectural Hardening & Debt Remediation** | Fix data-integrity cascades, last-admin guard, duplicate-step deadlock, missing `GET /members` & `duty_instances_count`, `sw.js` push + server-side timer alerts, `UnitOfWork`, WS ticket auth, unified audio, `DESIGN.md` compliance, and test architecture (`docs/iterative-refactor-plan.md`). | **Completed (Iterations 1–9)** |
 | **Phase 1** | **Custom Appliance Engine** | Linear cycle step builder (2–5 slots), canonical state stamps, timer duration picker with mandatory human confirmation, cycle abort & edit safeguards. | **Completed (OpenSpec change: `custom-appliance-engine`)** |
 | **Phase 2** | **Culinary & Smart Pantry Engine** | Pantry inventory, 1-tap `LOW` / `OUT` stamps, dinner duty recipe suggestions, local store API price estimation. | **Deferred Exploration (Spec in Section 5; must adapt to `DESIGN.md`)** |
 | **Phase 3** | **The Digital Kitchen Bench** | Ambient multiplayer co-presence, communal notes/gestures, kettle bell, gratitude seals, milestone tracker. | **Deferred Exploration (Spec in Section 6; must adapt to `DESIGN.md`)** |

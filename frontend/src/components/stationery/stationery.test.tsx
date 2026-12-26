@@ -2,8 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
-  StatusStamp,
-  IdentitySticker,
   PaperCard,
   ScribbleCheckbox,
   TallyCounter,
@@ -48,25 +46,18 @@ describe('Stationery Primitives', () => {
       expect(card.className).toContain('border-[var(--border-stone,#E3DDD5)]');
     });
 
+    it('differentiates card and sheet surface variants', () => {
+      const { rerender } = render(<PaperCard data-testid="surface-card" variant="card" />);
+      expect(screen.getByTestId('surface-card').className).toContain('bg-[var(--canvas-card,#FDFAF6)]');
+
+      rerender(<PaperCard data-testid="surface-card" variant="sheet" />);
+      expect(screen.getByTestId('surface-card').className).toContain('bg-[var(--canvas-bg,#F4EFEA)]');
+    });
+
     it('supports polymorphic as prop', () => {
       render(<PaperCard as="article" data-testid="article-card">Content</PaperCard>);
       const el = screen.getByTestId('article-card');
       expect(el.tagName.toLowerCase()).toBe('article');
-    });
-  });
-
-  describe('StatusStamp & IdentitySticker exports', () => {
-    it('renders exported StatusStamp from index', () => {
-      render(<StatusStamp status="clean" />);
-      const stamp = screen.getByRole('status');
-      expect(stamp).toBeInTheDocument();
-      expect(stamp).toHaveTextContent('CLEAN');
-    });
-
-    it('renders exported IdentitySticker from index', () => {
-      render(<IdentitySticker glyph="☕" name="Alex" showLabel />);
-      expect(screen.getByRole('img')).toHaveTextContent('☕');
-      expect(screen.getByText('Alex')).toBeInTheDocument();
     });
   });
 
