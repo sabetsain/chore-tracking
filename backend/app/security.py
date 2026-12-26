@@ -1,13 +1,13 @@
+import asyncio
 import secrets
-import string
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import uuid
 
+import bcrypt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,23 +15,27 @@ from app.config import settings
 from app.database import get_db
 from app.models import Member
 
-import bcrypt
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security_scheme = HTTPBearer(auto_error=False)
 
 
-def verify_pin(plain_pin: str, hashed_pin: str) -> bool:
+def _verify_pin_sync(plain_pin: str, hashed_pin: str) -> bool:
     try:
         return bcrypt.checkpw(plain_pin.encode("utf-8"), hashed_pin.encode("utf-8"))
     except Exception:
         return False
 
 
-def get_pin_hash(pin: str) -> str:
-    # Ensure pin is encoded and hashed with standard bcrypt
+def _get_pin_hash_sync(pin: str) -> str:
     salt = bcrypt.gensalt()
     return bcrypt.hashpw(pin.encode("utf-8"), salt).decode("utf-8")
+
+
+async def verify_pin(plain_pin: str, hashed_pin: str) -> bool:
+    return await asyncio.to_thread(_verify_pin_sync, plain_pin, hashed_pin)
+
+
+async def get_pin_hash(pin: str) -> str:
+    return await asyncio.to_thread(_get_pin_hash_sync, pin)
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
@@ -98,6 +102,14 @@ async def get_current_member(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Member not found",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token_household_id: Optional[str] = payload.get("household_id")
+    if not token_household_id or token_household_id != str(member.household_id):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token household mismatch",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return member
