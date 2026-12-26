@@ -82,6 +82,21 @@ def run_sync_migrations() -> None:
     connectable.dispose()
 
 
+def _run_async_migrations_sync() -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop and loop.is_running():
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            executor.submit(lambda: asyncio.run(run_async_migrations())).result()
+    else:
+        asyncio.run(run_async_migrations())
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
     connectable = config.attributes.get("connection", None)
@@ -89,33 +104,11 @@ def run_migrations_online() -> None:
         if isinstance(connectable, Connection):
             do_run_migrations(connectable)
         else:
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                loop = None
-
-            if loop and loop.is_running():
-                import concurrent.futures
-
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(lambda: asyncio.run(run_async_migrations())).result()
-            else:
-                asyncio.run(run_async_migrations())
+            _run_async_migrations_sync()
     else:
         url = config.get_main_option("sqlalchemy.url", settings.DATABASE_URL)
         if "+asyncpg" in url or "+aiosqlite" in url:
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                loop = None
-
-            if loop and loop.is_running():
-                import concurrent.futures
-
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(lambda: asyncio.run(run_async_migrations())).result()
-            else:
-                asyncio.run(run_async_migrations())
+            _run_async_migrations_sync()
         else:
             run_sync_migrations()
 

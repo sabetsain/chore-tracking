@@ -279,7 +279,18 @@ async def test_delete_member_preserves_assignments_and_chore_logs(
     await db_session.commit()
 
     # Eagerly load departing member's relationships in session to verify passive_deletes=True
-    departing_member = await db_session.get(Member, departing_id)
+    from sqlalchemy.orm import selectinload
+
+    departing_member = (
+        await db_session.execute(
+            select(Member)
+            .options(
+                selectinload(Member.chore_assignments),
+                selectinload(Member.chore_logs),
+            )
+            .where(Member.id == departing_id)
+        )
+    ).scalar_one()
     assert len(departing_member.chore_assignments) == 1
     assert len(departing_member.chore_logs) == 1
 

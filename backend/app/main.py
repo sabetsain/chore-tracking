@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -11,6 +12,7 @@ from app.events import drain_background_tasks
 from app.exceptions import DomainError
 from app.routers import appliances, auth, chores, households, members, push
 from app.websocket import router as websocket_router
+from app.workers.timer_sweeper import run_timer_sweeper
 
 if not logging.getLogger().handlers:
     logging.basicConfig(
@@ -21,9 +23,17 @@ if not logging.getLogger().handlers:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    yield
-    await drain_background_tasks()
-    await engine.dispose()
+    sweeper_task = asyncio.create_task(run_timer_sweeper())
+    try:
+        yield
+    finally:
+        sweeper_task.cancel()
+        try:
+            await sweeper_task
+        except asyncio.CancelledError:
+            pass
+        await drain_background_tasks()
+        await engine.dispose()
 
 
 app = FastAPI(

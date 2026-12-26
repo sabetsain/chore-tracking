@@ -78,6 +78,16 @@ async def _generate_unique_invite_code(
     raise InviteCodeGenerationError("Failed to generate unique invite code")
 
 
+def _build_access_token(member: Member, household_id: uuid.UUID) -> str:
+    return create_access_token(
+        data={
+            "sub": str(member.id),
+            "household_id": str(household_id),
+            "role": member.role,
+        }
+    )
+
+
 async def create_household(
     uow: UnitOfWork,
     data: HouseholdCreate,
@@ -120,16 +130,8 @@ async def create_household(
     await db.refresh(household)
     await db.refresh(member)
 
-    access_token = create_access_token(
-        data={
-            "sub": str(member.id),
-            "household_id": str(household.id),
-            "role": member.role,
-        }
-    )
-
     return AuthResponse(
-        access_token=access_token,
+        access_token=_build_access_token(member, household.id),
         token_type="bearer",
         member=member,
         household=household,
@@ -171,16 +173,8 @@ async def join_household(
     await uow.commit()
     await db.refresh(member)
 
-    access_token = create_access_token(
-        data={
-            "sub": str(member.id),
-            "household_id": str(household.id),
-            "role": member.role,
-        }
-    )
-
     return AuthResponse(
-        access_token=access_token,
+        access_token=_build_access_token(member, household.id),
         token_type="bearer",
         member=member,
         household=household,
@@ -279,16 +273,8 @@ async def login_member(
 
     _login_failures.pop(rate_key, None)
 
-    access_token = create_access_token(
-        data={
-            "sub": str(member.id),
-            "household_id": str(household.id),
-            "role": member.role,
-        }
-    )
-
     return AuthResponse(
-        access_token=access_token,
+        access_token=_build_access_token(member, household.id),
         token_type="bearer",
         member=member,
         household=household,
@@ -296,13 +282,9 @@ async def login_member(
 
 
 async def get_me(
-    db: AsyncSession,
     current_member: Member,
 ) -> MemberMeOut:
-    hh_stmt = select(Household).where(Household.id == current_member.household_id)
-    res = await db.execute(hh_stmt)
-    household = res.scalar_one_or_none()
-    if not household:
+    if not current_member.household:
         raise HouseholdNotFoundError("Household not found")
 
     return MemberMeOut(
@@ -313,7 +295,7 @@ async def get_me(
         status=current_member.status,
         away_until=current_member.away_until,
         created_at=current_member.created_at,
-        household=household,
+        household=current_member.household,
     )
 
 

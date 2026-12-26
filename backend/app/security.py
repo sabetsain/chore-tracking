@@ -10,6 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.database import get_db
@@ -80,7 +81,11 @@ async def get_current_member(
     except ValueError:
         raise UnauthorizedError("Invalid member ID in token")
 
-    stmt = select(Member).where(Member.id == member_id)
+    stmt = (
+        select(Member)
+        .options(selectinload(Member.household))
+        .where(Member.id == member_id)
+    )
     result = await db.execute(stmt)
     member = result.scalar_one_or_none()
     if not member:

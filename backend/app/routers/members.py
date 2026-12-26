@@ -23,9 +23,8 @@ async def list_members(
 @router.get("/me", response_model=MemberMeOut, status_code=status.HTTP_200_OK)
 async def get_me(
     current_member: Member = Depends(get_current_member),
-    db: AsyncSession = Depends(get_db),
 ):
-    return await household_service.get_me(db=db, current_member=current_member)
+    return await household_service.get_me(current_member=current_member)
 
 
 @router.patch("/me/status", response_model=MemberOut, status_code=status.HTTP_200_OK)

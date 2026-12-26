@@ -491,14 +491,22 @@ async def test_relationships_navigation(db_session: AsyncSession):
     db_session.add_all([log, app_log, sub])
     await db_session.commit()
 
-    # Re-fetch household with eager/joined relations or test relationship backrefs
+    # Re-fetch household and assignment with explicit selectinload (lazy='raise' enforced)
+    from sqlalchemy.orm import selectinload
+
     result = (
         await db_session.execute(
-            select(Household).where(Household.id == household.id)
+            select(Household)
+            .options(
+                selectinload(Household.members),
+                selectinload(Household.chores),
+                selectinload(Household.appliances),
+                selectinload(Household.push_subscriptions),
+            )
+            .where(Household.id == household.id)
         )
     ).scalar_one()
 
-    # In async SQLAlchemy, eager loading or lazy='selectin' on relationships allows direct attribute access
     assert len(result.members) == 1
     assert result.members[0].nickname == "Hank"
     assert len(result.chores) == 1
@@ -510,7 +518,13 @@ async def test_relationships_navigation(db_session: AsyncSession):
     # Assignment relations
     assignment_res = (
         await db_session.execute(
-            select(ChoreAssignment).where(ChoreAssignment.id == assignment.id)
+            select(ChoreAssignment)
+            .options(
+                selectinload(ChoreAssignment.chore),
+                selectinload(ChoreAssignment.member),
+                selectinload(ChoreAssignment.logs),
+            )
+            .where(ChoreAssignment.id == assignment.id)
         )
     ).scalar_one()
     assert assignment_res.chore.title == "Dishes"

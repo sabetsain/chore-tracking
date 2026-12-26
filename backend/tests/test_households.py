@@ -173,7 +173,7 @@ def test_get_current_week_start_invalid_tz_falls_back_to_utc(caplog):
     from datetime import datetime, timedelta, timezone
     from app.services.chore_service import get_current_week_start
 
-    with caplog.at_level(logging.WARNING, logger="app.services.chore_service"):
+    with caplog.at_level(logging.WARNING, logger="app.services.chores.rotation"):
         ws = get_current_week_start(tz_name="Invalid/Timezone_Name")
 
     utc_today = datetime.now(timezone.utc).date()

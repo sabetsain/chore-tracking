@@ -51,25 +51,25 @@ class Household(Base):
         "Member",
         back_populates="household",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
     chores: Mapped[list["Chore"]] = relationship(
         "Chore",
         back_populates="household",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
     appliances: Mapped[list["Appliance"]] = relationship(
         "Appliance",
         back_populates="household",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
     push_subscriptions: Mapped[list["PushSubscription"]] = relationship(
         "PushSubscription",
         back_populates="household",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
 
 
@@ -112,37 +112,37 @@ class Member(Base):
 
     # Relationships
     household: Mapped["Household"] = relationship(
-        "Household", back_populates="members", lazy="selectin"
+        "Household", back_populates="members", lazy="raise"
     )
     chore_assignments: Mapped[list["ChoreAssignment"]] = relationship(
         "ChoreAssignment",
         foreign_keys="ChoreAssignment.member_id",
         back_populates="member",
         passive_deletes=True,
-        lazy="selectin",
+        lazy="raise",
     )
     completed_assignments: Mapped[list["ChoreAssignment"]] = relationship(
         "ChoreAssignment",
         foreign_keys="ChoreAssignment.completed_by_member_id",
         back_populates="completed_by_member",
-        lazy="selectin",
+        lazy="raise",
     )
     chore_logs: Mapped[list["ChoreLog"]] = relationship(
         "ChoreLog",
         back_populates="actor_member",
         passive_deletes=True,
-        lazy="selectin",
+        lazy="raise",
     )
     appliance_state_logs: Mapped[list["ApplianceStateLog"]] = relationship(
         "ApplianceStateLog",
         back_populates="actor_member",
-        lazy="selectin",
+        lazy="raise",
     )
     push_subscriptions: Mapped[list["PushSubscription"]] = relationship(
         "PushSubscription",
         back_populates="member",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
 
 
@@ -192,13 +192,13 @@ class Chore(Base):
 
     # Relationships
     household: Mapped["Household"] = relationship(
-        "Household", back_populates="chores", lazy="selectin"
+        "Household", back_populates="chores", lazy="raise"
     )
     assignments: Mapped[list["ChoreAssignment"]] = relationship(
         "ChoreAssignment",
         back_populates="chore",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
 
 
@@ -243,25 +243,25 @@ class ChoreAssignment(Base):
 
     # Relationships
     chore: Mapped["Chore"] = relationship(
-        "Chore", back_populates="assignments", lazy="selectin"
+        "Chore", back_populates="assignments", lazy="raise"
     )
     member: Mapped[Optional["Member"]] = relationship(
         "Member",
         foreign_keys=[member_id],
         back_populates="chore_assignments",
-        lazy="selectin",
+        lazy="raise",
     )
     completed_by_member: Mapped[Optional["Member"]] = relationship(
         "Member",
         foreign_keys=[completed_by_member_id],
         back_populates="completed_assignments",
-        lazy="selectin",
+        lazy="raise",
     )
     logs: Mapped[list["ChoreLog"]] = relationship(
         "ChoreLog",
         back_populates="assignment",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
 
 
@@ -300,10 +300,10 @@ class ChoreLog(Base):
 
     # Relationships
     assignment: Mapped["ChoreAssignment"] = relationship(
-        "ChoreAssignment", back_populates="logs", lazy="selectin"
+        "ChoreAssignment", back_populates="logs", lazy="raise"
     )
     actor_member: Mapped[Optional["Member"]] = relationship(
-        "Member", back_populates="chore_logs", lazy="selectin"
+        "Member", back_populates="chore_logs", lazy="raise"
     )
 
 
@@ -411,16 +411,16 @@ class Appliance(Base):
 
     # Relationships
     household: Mapped["Household"] = relationship(
-        "Household", back_populates="appliances", lazy="selectin"
+        "Household", back_populates="appliances", lazy="raise"
     )
     updated_by_member: Mapped[Optional["Member"]] = relationship(
-        "Member", foreign_keys=[updated_by_member_id], lazy="selectin"
+        "Member", foreign_keys=[updated_by_member_id], lazy="raise"
     )
     state_logs: Mapped[list["ApplianceStateLog"]] = relationship(
         "ApplianceStateLog",
         back_populates="appliance",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
     )
 
 
@@ -455,10 +455,10 @@ class ApplianceStateLog(Base):
 
     # Relationships
     appliance: Mapped["Appliance"] = relationship(
-        "Appliance", back_populates="state_logs", lazy="selectin"
+        "Appliance", back_populates="state_logs", lazy="raise"
     )
     actor_member: Mapped[Optional["Member"]] = relationship(
-        "Member", back_populates="appliance_state_logs", lazy="selectin"
+        "Member", back_populates="appliance_state_logs", lazy="raise"
     )
 
 
@@ -493,8 +493,8 @@ class PushSubscription(Base):
 
     # Relationships
     member: Mapped["Member"] = relationship(
-        "Member", back_populates="push_subscriptions", lazy="selectin"
+        "Member", back_populates="push_subscriptions", lazy="raise"
     )
     household: Mapped["Household"] = relationship(
-        "Household", back_populates="push_subscriptions", lazy="selectin"
+        "Household", back_populates="push_subscriptions", lazy="raise"
     )

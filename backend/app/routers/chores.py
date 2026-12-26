@@ -18,7 +18,7 @@ from app.schemas import (
     ChoreUpdate,
 )
 from app.security import get_current_member
-from app.services import chore_service
+from app.services import chores as chore_service
 
 router = APIRouter(prefix="/api/v1/chores", tags=["chores"])
 
@@ -28,7 +28,7 @@ async def activate_rotation(
     m: Member = Depends(get_current_member),
     uow: UnitOfWork = Depends(get_uow),
 ):
-    return await chore_service.activate_chore_rotation(uow=uow, household=m.household_id)
+    return await chore_service.activate_chore_rotation(uow=uow, household_id=m.household_id)
 
 
 @router.post("/rotation/deactivate", response_model=list[ChoreAssignmentOut])
@@ -36,7 +36,7 @@ async def deactivate_rotation(
     m: Member = Depends(get_current_member),
     uow: UnitOfWork = Depends(get_uow),
 ):
-    return await chore_service.deactivate_chore_rotation(uow=uow, household=m.household_id)
+    return await chore_service.deactivate_chore_rotation(uow=uow, household_id=m.household_id)
 
 
 @router.post("/rotation/reshuffle", response_model=list[ChoreAssignmentOut])
@@ -44,7 +44,7 @@ async def reshuffle_rotation(
     m: Member = Depends(get_current_member),
     uow: UnitOfWork = Depends(get_uow),
 ):
-    return await chore_service.reshuffle_chore_rotation(uow=uow, household=m.household_id)
+    return await chore_service.reshuffle_chore_rotation(uow=uow, household_id=m.household_id)
 
 
 @router.get("/assignments", response_model=list[ChoreAssignmentOut])
@@ -124,7 +124,6 @@ async def reassign_chore_assignment(
         uow=uow,
         household_id=m.household_id,
         assignment_id=assignment_id,
-        current_member=m,
         target_member_id=data.member_id,
     )
 
