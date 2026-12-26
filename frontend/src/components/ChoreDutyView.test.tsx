@@ -205,7 +205,7 @@ describe('ChoreDutyView Component', () => {
 
     renderView();
 
-    await user.click(screen.getByRole('button', { name: /\+ log duty|log instance/i }));
+    await user.click(screen.getByRole('button', { name: /log duty|log instance/i }));
     expect(screen.getByRole('dialog', { name: /log duty instance/i })).toBeInTheDocument();
 
     await user.type(screen.getByPlaceholderText(/optional note/i), 'Emptied recycling and trash');

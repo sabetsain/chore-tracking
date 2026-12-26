@@ -179,7 +179,7 @@ describe('ChoreCard Component', () => {
       );
 
       expect(screen.getByText('Continuous duty')).toBeInTheDocument();
-      const logBtn = screen.getByRole('button', { name: /\+ log duty/i });
+      const logBtn = screen.getByRole('button', { name: /^log duty$/i });
       expect(logBtn.className).toContain('min-h-[44px]');
 
       await user.click(logBtn);

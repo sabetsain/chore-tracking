@@ -184,7 +184,7 @@ export function AddApplianceModal({
           <label className="block text-xs font-semibold text-ink-navy dark:text-slate-200 mb-1.5 font-sans">
             Machine Icon
           </label>
-          <div className="grid grid-cols-5 sm:grid-cols-9 gap-1.5">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
             {ICON_OPTIONS.map((opt) => {
               const IconComp = opt.icon;
               const isSelected = icon.toLowerCase() === opt.id.toLowerCase();

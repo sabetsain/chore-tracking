@@ -281,15 +281,18 @@ export const ChoreCard: React.FC<ChoreCardProps> = ({
           </div>
 
           {/* Continuous Duty Tally Counter */}
-          {variant !== 'pool' && assignment.chore.completion_type === 'continuous_duty' && (
-            <div className="my-2 p-2 bg-paper-sheet dark:bg-[#1A2234] rounded border border-stone-200/80 dark:border-slate-700">
-              <TallyCounter
-                count={assignment.duty_instances_count || (isCompleted ? 1 : 0)}
-                label="instances"
-                size="sm"
-              />
-            </div>
-          )}
+          {variant !== 'pool' && assignment.chore.completion_type === 'continuous_duty' && (() => {
+            const dutyCount = assignment.duty_instances_count || (isCompleted ? 1 : 0);
+            return (
+              <div className="my-2 p-2 bg-paper-sheet dark:bg-[#1A2234] rounded border border-stone-200/80 dark:border-slate-700">
+                <TallyCounter
+                  count={dutyCount}
+                  label={dutyCount === 1 ? 'instance' : 'instances'}
+                  size="sm"
+                />
+              </div>
+            );
+          })()}
         </div>
 
         {/* Action Rail */}
@@ -327,7 +330,7 @@ export const ChoreCard: React.FC<ChoreCardProps> = ({
                   className="flex-1 min-h-[44px] py-2 px-3 bg-accent-sage hover:bg-emerald-700 text-white font-sans font-bold text-sm rounded-lg shadow-[0_2px_0_rgba(30,35,43,0.12)] hover:translate-y-[-1px] hover:shadow-[0_3px_0_rgba(30,35,43,0.15)] focus-visible:ring-2 focus-visible:ring-accent-slate focus-visible:outline-none active:translate-y-[1px] active:shadow-none transition-all flex items-center justify-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>+ Log Duty</span>
+                  <span>Log Duty</span>
                 </button>
               )}
 
