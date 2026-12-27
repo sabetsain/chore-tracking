@@ -131,6 +131,7 @@ export function ApplianceDashboard() {
   return (
     <Grid>
       <Column sm={4} md={8} lg={16}>
+        <div className="chores-appliances-view">
         {/* Page Header */}
         <div className="chores-appliances-header">
           <h1 className="chores-appliances-title">Appliances</h1>
@@ -308,6 +309,7 @@ export function ApplianceDashboard() {
             appliance={editingAppliance}
           />
         )}
+        </div>
       </Column>
     </Grid>
   );

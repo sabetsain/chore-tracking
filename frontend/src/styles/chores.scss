@@ -3,9 +3,14 @@
 .chores-view {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 1.5rem;
   padding-top: 1.5rem;
   padding-bottom: 1.5rem;
+}
+
+.chores-view > .chores-section + .chores-section,
+.chores-view > .chores-section + .chores-empty-tile {
+  margin-top: 0.5rem;
 }
 
 /* Compact page-header toolbar */
@@ -113,7 +118,7 @@
   justify-content: space-between;
   gap: 1rem;
   min-height: 100%;
-  padding: 1rem 1rem 1rem 1.25rem;
+  padding: 1rem;
 }
 
 .chores-tile__body {
@@ -125,9 +130,10 @@
 
 .chores-tile__header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  min-height: 3rem;
 }
 
 .chores-tile__title {
@@ -137,7 +143,6 @@
   line-height: 1.375;
   color: var(--cds-text-primary);
   overflow-wrap: anywhere;
-  padding-top: 0.625rem;
 }
 
 .chores-tile__title--completed {
@@ -147,7 +152,6 @@
 .chores-tile__menu {
   flex-shrink: 0;
   margin-right: -0.5rem;
-  margin-top: -0.25rem;
 }
 
 .chores-tile__description {

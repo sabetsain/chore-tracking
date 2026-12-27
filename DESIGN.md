@@ -106,6 +106,21 @@ Carbon defaults to `size="md"` (`40px`), which is slightly below mobile `44px` t
 - **Full-Bleed Mobile Modals**: Form modals (`Add/Edit Appliance`, `Add/Edit Chore`, `Cycle Duration`) MUST pass `hasScrollingContent` to Carbon `<Modal>` so the body scrolls cleanly with a **sticky footer** on `sm` and `800px`-tall viewports; read-only modals (`Appliance History`) use `passiveModal`.
 - **No Horizontal Overflow**: Zero elements may overflow the viewport at `320px–390px` widths.
 
+### 4.3 Spacing Scale & Vertical Rhythm (Proximity Rules)
+
+All vertical and horizontal gaps follow an **8px base grid** (with a `4px` micro-step for tightly paired text) anchored by the **Law of Proximity**: elements that belong together sit closer than separate groups (`inner gap < outer gap`).
+
+| Relationship | Token / Value | Rule |
+| :--- | :--- | :--- |
+| **Title → Subtitle** | `0.25rem` (`4px`) | Keep a heading and its helper description visually bonded as one unit. |
+| **Section Header → Hairline** | `0.5rem` (`8px`) | Tight `padding-bottom` before the subtle divider line. |
+| **Tile / Card Internal Gap** | `0.75rem–1rem` (`12px–16px`) | Uniform `1rem` (`16px`) tile padding on mobile (`1.25rem` on Settings/desktop panels); avoid asymmetric side padding. |
+| **Header / Toolbar → First Block** | `1.5rem` (`24px`) | Consistent breathing room below every page header divider (`Appliances`, `Chores`, `Settings`). |
+| **Top-of-Page Padding** | `1.5rem` (`24px`) | Uniform top clearance between the `48px` `<Header>` and every view's page title. |
+| **Section → Section** | `2rem` (`32px`) | Clear visual break between distinct sections (`My Duties`, roommate duties, `Up for Grabs`, Settings tiles). |
+| **Tile Header Alignment** | `min-height: 3rem; align-items: center;` | Align tile titles vertically with `48px` `<OverflowMenu>` triggers via Flexbox—never manual `padding-top` offsets. |
+| **Adjacent Notice / Banner** | `1rem–1.5rem` (`16px–24px`) | Contextual `<InlineNotification>` bars sit closer to the content they describe than full `32px` section breaks. |
+
 ---
 
 ## 5. Application Shell & Navigation

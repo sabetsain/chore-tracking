@@ -1,5 +1,10 @@
 /* Appliances View & Modal Styles (Carbon v11 Tokens) */
 
+.chores-appliances-view {
+  padding-top: 1.5rem;
+  padding-bottom: 1.5rem;
+}
+
 .chores-appliances-header {
   display: flex;
   flex-direction: column;
@@ -62,9 +67,10 @@
 
 .chores-appliance-tile__header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  min-height: 3rem;
   min-width: 0;
 }
 
