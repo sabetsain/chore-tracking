@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { App } from './App';
-import { api, setStoredToken } from './api/client';
+import { api, ApiError, getStoredToken } from './api/client';
 
 vi.mock('./api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api/client')>();
@@ -13,6 +13,7 @@ vi.mock('./api/client', async (importOriginal) => {
       listMembers: vi.fn(),
       createWsTicket: vi.fn(() => new Promise(() => {})),
       login: vi.fn(),
+      logout: vi.fn(),
       joinHousehold: vi.fn(),
       createHousehold: vi.fn(),
       updateMyStatus: vi.fn(),
@@ -102,6 +103,7 @@ describe('App Integration', () => {
   });
 
   it('renders onboarding when unauthenticated', async () => {
+    vi.mocked(api.getMe).mockRejectedValueOnce(new ApiError(401, 'Unauthorized'));
     render(<App />);
 
     await waitFor(() => {
@@ -110,8 +112,62 @@ describe('App Integration', () => {
     });
   });
 
+  it('completes join -> reload persistence -> logout full user flow without localStorage token', async () => {
+    vi.mocked(api.getMe).mockRejectedValueOnce(new ApiError(401, 'Unauthorized'));
+    vi.mocked(api.joinHousehold).mockResolvedValueOnce({
+      access_token: 'cookie-issued-token',
+      token_type: 'bearer',
+      member: mockMember,
+      household: mockHousehold,
+    });
+    vi.mocked(api.listMembers).mockResolvedValue([mockMember]);
+    vi.mocked(api.listAppliances).mockResolvedValue(mockAppliances);
+    vi.mocked(api.listAssignments).mockResolvedValue(mockAssignments);
+    vi.mocked(api.listUpForGrabs).mockResolvedValue([]);
+    vi.mocked(api.logout).mockResolvedValueOnce(undefined);
+
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const firstRender = render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /join house/i })).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText(/invite code/i), 'PCK123');
+    await user.type(screen.getByLabelText(/your nickname/i), 'Robin');
+    await user.click(screen.getByRole('button', { name: /join household/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Pine Creek House')).toBeInTheDocument();
+    });
+    expect(getStoredToken()).toBeNull();
+
+    // Simulate full browser reload: unmount and remount with empty localStorage; cookie session persists.
+    firstRender.unmount();
+    vi.mocked(api.getMe).mockResolvedValueOnce({
+      ...mockMember,
+      household: mockHousehold,
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('Pine Creek House')).toBeInTheDocument();
+    });
+
+    // Navigate to Settings and sign out
+    await user.click(screen.getAllByRole('button', { name: /settings/i })[0]);
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /log out|sign out/i }).length).toBeGreaterThan(0);
+    });
+    await user.click(screen.getAllByRole('button', { name: /log out|sign out/i })[0]);
+
+    await waitFor(() => {
+      expect(api.logout).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Household Coordination')).toBeInTheDocument();
+    });
+  });
+
   it('renders main application, lists 0-chore member in reassign dropdown, and navigates tabs', async () => {
-    setStoredToken('valid-token');
     vi.mocked(api.getMe).mockResolvedValueOnce({
       ...mockMember,
       household: mockHousehold,
@@ -150,7 +206,6 @@ describe('App Integration', () => {
   });
 
   it('refreshes household after regenerating invite code', async () => {
-    setStoredToken('valid-token');
     vi.mocked(api.getMe)
       .mockResolvedValueOnce({ ...mockMember, household: mockHousehold })
       .mockResolvedValueOnce({

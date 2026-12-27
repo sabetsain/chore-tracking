@@ -15,6 +15,7 @@ const CLOSE_CODE_FORBIDDEN = 4003;
 interface UseHouseholdWebSocketOptions {
   householdId?: string | null;
   token?: string | null;
+  enabled?: boolean;
   currentMemberId?: string | null;
   queryClient: QueryClient;
   onHouseholdChanged?: () => void;
@@ -24,6 +25,7 @@ interface UseHouseholdWebSocketOptions {
 export function useHouseholdWebSocket({
   householdId,
   token,
+  enabled,
   currentMemberId,
   queryClient,
   onHouseholdChanged,
@@ -41,8 +43,10 @@ export function useHouseholdWebSocket({
   onUnauthorizedRef.current = onUnauthorized;
   currentMemberIdRef.current = currentMemberId;
 
+  const isEnabled = enabled ?? !!token;
+
   useEffect(() => {
-    if (!householdId || !token) {
+    if (!householdId || !isEnabled) {
       hasConnectedOnceRef.current = false;
       return;
     }
@@ -339,7 +343,7 @@ export function useHouseholdWebSocket({
         active.close();
       }
     };
-  }, [householdId, token, queryClient]);
+  }, [householdId, isEnabled, queryClient]);
 
   return wsRef;
 }

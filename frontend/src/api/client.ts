@@ -52,6 +52,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: options.credentials ?? 'same-origin',
     headers,
   });
 
@@ -94,6 +95,11 @@ export const api = {
     request<AuthResponse>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
+    }),
+
+  logout: () =>
+    request<void>('/auth/logout', {
+      method: 'POST',
     }),
 
   listMembers: () => request<Member[]>('/members'),

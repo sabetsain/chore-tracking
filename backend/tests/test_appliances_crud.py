@@ -542,6 +542,7 @@ async def test_delete_appliance_cross_household_nonexistent_and_unauth(
     app1_id = (await client.get("/api/v1/appliances", headers=h1["headers"])).json()[0]["id"]
 
     # Unauthenticated -> 401
+    client.cookies.clear()
     unauth_res = await client.delete(f"/api/v1/appliances/{app1_id}")
     assert unauth_res.status_code == 401
 

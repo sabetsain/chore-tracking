@@ -36,8 +36,19 @@ describe('api/client', () => {
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/v1/members');
+    expect(init.credentials).toBe('same-origin');
     const headers = init.headers as Headers;
     expect(headers.get('Authorization')).toBe('Bearer jwt-123');
+  });
+
+  it('calls POST /api/v1/auth/logout with same-origin credentials', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const res = await api.logout();
+    expect(res).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/auth/logout',
+      expect.objectContaining({ method: 'POST', credentials: 'same-origin' })
+    );
   });
 
   it('throws ApiError with parsed detail and status on non-OK responses', async () => {

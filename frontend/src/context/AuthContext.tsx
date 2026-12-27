@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Household, Member, MemberMe, AuthResponse } from '../types';
 import { api, ApiError, getStoredToken, setStoredToken } from '../api/client';
@@ -12,7 +12,7 @@ export interface AuthContextType {
   login: (data: { nickname: string; pin?: string; invite_code?: string; household_id?: string }) => Promise<void>;
   join: (data: { invite_code: string; nickname: string; pin?: string }) => Promise<void>;
   createHousehold: (data: { name: string; timezone?: string; nickname: string; pin?: string }) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   updateStatus: (status: 'active' | 'away', away_until?: string | null) => Promise<void>;
   refreshMe: () => Promise<void>;
 }
@@ -21,14 +21,20 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
-  const [token, setToken] = useState<string | null>(getStoredToken());
+  const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [member, setMember] = useState<Member | null>(null);
   const [household, setHousehold] = useState<Household | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const hasBootstrappedRef = useRef<boolean>(false);
 
   const refreshMe = useCallback(async () => {
     try {
       const data: MemberMe = await api.getMe();
+      // Legacy localStorage token has now been exchanged for an HttpOnly cookie
+      if (getStoredToken()) {
+        setStoredToken(null);
+        setToken(null);
+      }
       setMember(data);
       setHousehold(data.household);
     } catch (err) {
@@ -44,16 +50,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (token && !member) {
-      refreshMe();
-    } else if (!token) {
-      setIsLoading(false);
-    }
-  }, [token, member, refreshMe]);
+    if (hasBootstrappedRef.current) return;
+    hasBootstrappedRef.current = true;
+    void refreshMe();
+  }, [refreshMe]);
 
   const handleAuthSuccess = (res: AuthResponse) => {
-    setStoredToken(res.access_token);
-    setToken(res.access_token);
+    // Session JWT is persisted in an HttpOnly cookie set by the server.
+    // Clear any legacy localStorage token left over from earlier versions.
+    setStoredToken(null);
+    setToken(null);
     setMember(res.member);
     setHousehold(res.household);
     setIsLoading(false);
@@ -74,7 +80,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     handleAuthSuccess(res);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // Clear local session state even if network/server logout fails.
+    }
     setStoredToken(null);
     setToken(null);
     setMember(null);
@@ -93,7 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         token,
         member,
         household,
-        isAuthenticated: !!token && !!member,
+        isAuthenticated: !!member,
         isLoading,
         login,
         join,

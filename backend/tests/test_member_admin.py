@@ -389,6 +389,7 @@ async def test_list_members_endpoint_scoped_to_household(client: AsyncClient):
     h2 = await client.post("/api/v1/households", json={"name": "Members H2", "nickname": "Carol"})
     t2 = h2.json()["access_token"]
 
+    client.cookies.clear()
     unauth = await client.get("/api/v1/members")
     assert unauth.status_code == 401
 

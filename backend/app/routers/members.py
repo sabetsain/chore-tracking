@@ -1,12 +1,19 @@
 import uuid
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.events import UnitOfWork, get_uow
 from app.models import Member
 from app.schemas import MemberMeOut, MemberOut, MemberStatusUpdate
-from app.security import get_current_member, require_admin
+from app.config import settings
+from app.security import (
+    create_access_token,
+    get_current_member,
+    require_admin,
+    set_session_cookie,
+    should_refresh_token,
+)
 from app.services import household_service
 
 router = APIRouter(prefix="/api/v1/members", tags=["members"])
@@ -22,8 +29,26 @@ async def list_members(
 
 @router.get("/me", response_model=MemberMeOut, status_code=status.HTTP_200_OK)
 async def get_me(
+    request: Request,
+    response: Response,
     current_member: Member = Depends(get_current_member),
 ):
+    payload = getattr(request.state, "auth_token_payload", {})
+    auth_source = getattr(request.state, "auth_source", None)
+    has_cookie = settings.SESSION_COOKIE_NAME in request.cookies
+
+    if (auth_source == "cookie" and should_refresh_token(payload)) or (
+        auth_source == "header" and not has_cookie
+    ):
+        fresh_token = create_access_token(
+            data={
+                "sub": str(current_member.id),
+                "household_id": str(current_member.household_id),
+                "role": current_member.role,
+            }
+        )
+        set_session_cookie(response, request, fresh_token)
+
     return await household_service.get_me(current_member=current_member)
 
 

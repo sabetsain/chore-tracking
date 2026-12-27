@@ -12,6 +12,7 @@ vi.mock('../api/client', async (importOriginal) => {
     api: {
       getMe: vi.fn(),
       login: vi.fn(),
+      logout: vi.fn(),
       joinHousehold: vi.fn(),
       createHousehold: vi.fn(),
       updateMyStatus: vi.fn(),
@@ -54,9 +55,11 @@ describe('AuthContext', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
+    vi.mocked(api.logout).mockResolvedValue(undefined);
   });
 
-  it('initializes as unauthenticated when no token is present', async () => {
+  it('initializes as unauthenticated when getMe returns 401 and no token is stored', async () => {
+    vi.mocked(api.getMe).mockRejectedValueOnce(new ApiError(401, 'Unauthorized'));
     const { wrapper } = makeWrapper();
     const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -64,13 +67,14 @@ describe('AuthContext', () => {
       expect(result.current.isLoading).toBe(false);
     });
 
+    expect(api.getMe).toHaveBeenCalledTimes(1);
     expect(result.current.isAuthenticated).toBe(false);
     expect(result.current.member).toBeNull();
     expect(result.current.household).toBeNull();
   });
 
-  it('restores session when valid token exists', async () => {
-    setStoredToken('test-token');
+  it('restores persistent cookie session on mount even with empty localStorage', async () => {
+    expect(getStoredToken()).toBeNull();
     vi.mocked(api.getMe).mockResolvedValueOnce({
       ...mockMember,
       household: mockHousehold,
@@ -85,10 +89,30 @@ describe('AuthContext', () => {
 
     expect(result.current.member?.nickname).toBe('Taylor');
     expect(result.current.household?.name).toBe('Dream House');
+    expect(getStoredToken()).toBeNull();
     expect(api.getMe).toHaveBeenCalledTimes(1);
   });
 
-  it('skips redundant getMe() call immediately after login', async () => {
+  it('migrates and clears legacy localStorage token after getMe succeeds', async () => {
+    setStoredToken('legacy-token');
+    vi.mocked(api.getMe).mockResolvedValueOnce({
+      ...mockMember,
+      household: mockHousehold,
+    });
+
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isAuthenticated).toBe(true);
+    });
+
+    expect(getStoredToken()).toBeNull();
+    expect(result.current.token).toBeNull();
+  });
+
+  it('does not persist JWT to localStorage on login and skips redundant getMe', async () => {
+    vi.mocked(api.getMe).mockRejectedValueOnce(new ApiError(401, 'Unauthorized'));
     vi.mocked(api.login).mockResolvedValueOnce({
       access_token: 'fresh-token',
       token_type: 'bearer',
@@ -102,6 +126,7 @@ describe('AuthContext', () => {
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
+    expect(api.getMe).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       await result.current.login({ nickname: 'Taylor', invite_code: 'CODE12' });
@@ -109,11 +134,11 @@ describe('AuthContext', () => {
 
     expect(result.current.isAuthenticated).toBe(true);
     expect(result.current.member?.nickname).toBe('Taylor');
-    expect(getStoredToken()).toBe('fresh-token');
-    expect(api.getMe).not.toHaveBeenCalled();
+    expect(getStoredToken()).toBeNull();
+    expect(api.getMe).toHaveBeenCalledTimes(1);
   });
 
-  it('clears stored token on HTTP 401 from getMe()', async () => {
+  it('clears legacy stored token on HTTP 401 from getMe()', async () => {
     setStoredToken('expired-token');
     vi.mocked(api.getMe).mockRejectedValueOnce(new ApiError(401, 'Unauthorized'));
 
@@ -128,7 +153,7 @@ describe('AuthContext', () => {
     expect(getStoredToken()).toBeNull();
   });
 
-  it('preserves stored token on transient 500 or network errors', async () => {
+  it('preserves legacy stored token on transient 503 errors', async () => {
     setStoredToken('valid-token');
     vi.mocked(api.getMe).mockRejectedValueOnce(new ApiError(503, 'Service Unavailable'));
 
@@ -143,8 +168,7 @@ describe('AuthContext', () => {
     expect(result.current.token).toBe('valid-token');
   });
 
-  it('clears token and React Query cache on logout', async () => {
-    setStoredToken('test-token');
+  it('calls backend logout, clears state, and clears React Query cache on logout', async () => {
     vi.mocked(api.getMe).mockResolvedValueOnce({
       ...mockMember,
       household: mockHousehold,
@@ -160,13 +184,36 @@ describe('AuthContext', () => {
       expect(result.current.isAuthenticated).toBe(true);
     });
 
-    act(() => {
-      result.current.logout();
+    await act(async () => {
+      await result.current.logout();
     });
 
+    expect(api.logout).toHaveBeenCalledTimes(1);
     expect(result.current.isAuthenticated).toBe(false);
     expect(getStoredToken()).toBeNull();
     expect(clearSpy).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryData(['appliances'])).toBeUndefined();
+  });
+
+  it('still clears local session state if backend logout request fails', async () => {
+    vi.mocked(api.getMe).mockResolvedValueOnce({
+      ...mockMember,
+      household: mockHousehold,
+    });
+    vi.mocked(api.logout).mockRejectedValueOnce(new Error('Network offline'));
+
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.isAuthenticated).toBe(true);
+    });
+
+    await act(async () => {
+      await result.current.logout();
+    });
+
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.member).toBeNull();
   });
 });

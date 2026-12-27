@@ -233,6 +233,7 @@ async def test_domain_error_response_shape_and_nickname_conflict_400(client: Asy
     assert body["code"] == "nickname_conflict"
     assert body["details"] == {}
 
+    client.cookies.clear()
     unauth = await client.get("/api/v1/members/me")
     assert unauth.status_code == 401
     assert unauth.headers.get("www-authenticate") == "Bearer"

@@ -25,3 +25,6 @@
 ## 6. Git & Worktree Conventions
 - Commit completed work—whether an OpenSpec change or an implementation plan—with a clear, descriptive commit message.
 - Leave git worktrees intact; the user manages worktree cleanup manually.
+
+## 7. Local Daemon Deployment (Tailscale)
+- After merging or committing changes to `main` that affect `frontend/`, `backend/`, or container config, rebuild and restart the Tailscale-serving daemon containers with `./scripts/daemon.sh start` and verify health with `./scripts/daemon.sh status`.

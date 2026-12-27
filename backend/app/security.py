@@ -5,7 +5,7 @@ from typing import Optional
 import uuid
 
 import bcrypt
-from fastapi import Depends
+from fastapi import Depends, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from sqlalchemy import select
@@ -59,6 +59,50 @@ def decode_access_token(token: str) -> dict:
         raise UnauthorizedError("Could not validate credentials")
 
 
+def is_secure_request(request: Request) -> bool:
+    if settings.SESSION_COOKIE_SECURE is not None:
+        return settings.SESSION_COOKIE_SECURE
+    forwarded_proto = request.headers.get("x-forwarded-proto", "")
+    if forwarded_proto:
+        first_proto = forwarded_proto.split(",")[0].strip().lower()
+        return first_proto == "https"
+    return request.url.scheme == "https"
+
+
+def set_session_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        key=settings.SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=is_secure_request(request),
+        samesite=settings.SESSION_COOKIE_SAMESITE,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_DAYS * 86400,
+        path=settings.SESSION_COOKIE_PATH,
+    )
+
+
+def clear_session_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        key=settings.SESSION_COOKIE_NAME,
+        httponly=True,
+        secure=is_secure_request(request),
+        samesite=settings.SESSION_COOKIE_SAMESITE,
+        path=settings.SESSION_COOKIE_PATH,
+    )
+
+
+def should_refresh_token(payload: dict) -> bool:
+    exp = payload.get("exp")
+    if exp is None:
+        return True
+    try:
+        remaining = datetime.fromtimestamp(float(exp), tz=timezone.utc) - datetime.now(timezone.utc)
+    except (TypeError, ValueError, OSError):
+        return True
+    refresh_threshold = timedelta(days=settings.ACCESS_TOKEN_EXPIRE_DAYS) / 2
+    return remaining < refresh_threshold
+
+
 def generate_invite_code(length: int = 6) -> str:
     # 6-char uppercase alphanumeric without confusing chars (0, O, 1, I)
     alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -66,12 +110,20 @@ def generate_invite_code(length: int = 6) -> str:
 
 
 async def get_current_member(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> Member:
-    if not credentials:
-        raise UnauthorizedError("Authentication credentials required")
-    token = credentials.credentials
+    if credentials and credentials.credentials:
+        token = credentials.credentials
+        auth_source = "header"
+    else:
+        cookie_token = request.cookies.get(settings.SESSION_COOKIE_NAME)
+        if not cookie_token:
+            raise UnauthorizedError("Authentication credentials required")
+        token = cookie_token
+        auth_source = "cookie"
+
     payload = decode_access_token(token)
     member_id_str: Optional[str] = payload.get("sub")
     if not member_id_str:
@@ -94,6 +146,9 @@ async def get_current_member(
     token_household_id: Optional[str] = payload.get("household_id")
     if not token_household_id or token_household_id != str(member.household_id):
         raise UnauthorizedError("Token household mismatch")
+
+    request.state.auth_token_payload = payload
+    request.state.auth_source = auth_source
     return member
 
 

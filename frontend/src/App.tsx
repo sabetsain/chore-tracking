@@ -35,6 +35,7 @@ function MainApp() {
   useHouseholdWebSocket({
     householdId: household?.id,
     token,
+    enabled: !!member && !!household,
     currentMemberId: member?.id,
     queryClient: qc,
     onHouseholdChanged: refreshMe,
