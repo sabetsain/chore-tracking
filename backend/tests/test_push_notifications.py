@@ -241,8 +241,33 @@ def test_default_vapid_sub_claim_is_apns_compatible():
     assert _check_sub(default_sub) is True
     assert _build_vapid_sub_claim("https://github.com") == "https://github.com"
     assert _check_sub(_build_vapid_sub_claim("https://github.com")) is True
+    assert _build_vapid_sub_claim("HTTPS://Example.COM/") == "https://example.com"
+    assert _check_sub(_build_vapid_sub_claim("HTTPS://Example.COM/")) is True
     assert _build_vapid_sub_claim("ops@example.com") == "mailto:ops@example.com"
     assert _check_sub(_build_vapid_sub_claim("ops@example.com")) is True
+    assert _build_vapid_sub_claim("MAILTO:ops@example.com") == "mailto:ops@example.com"
+    assert _check_sub(_build_vapid_sub_claim("MAILTO:ops@example.com")) is True
+
+
+@pytest.mark.parametrize(
+    "invalid_sub",
+    [
+        "",
+        "   ",
+        "mailto:",
+        "mailto:   ",
+        "http://example.com",
+        "HTTP://example.com",
+        "https://github.com/sabetsain/chore-tracking",
+        "https://example.com?a=1",
+        "https://example.com#frag",
+        "https://example.com:8443",
+        "https://",
+    ],
+)
+def test_build_vapid_sub_claim_rejects_invalid_values(invalid_sub: str):
+    with pytest.raises(ValueError):
+        _build_vapid_sub_claim(invalid_sub)
 
 
 @pytest.mark.asyncio

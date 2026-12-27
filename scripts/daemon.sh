@@ -154,12 +154,18 @@ check_env_and_secret() {
         exit 1
     fi
 
-    local vapid_pub vapid_priv
+    local vapid_pub vapid_priv vapid_sub vapid_sub_lower
     vapid_pub="$(get_config "VAPID_PUBLIC_KEY" "")"
     vapid_priv="$(get_config "VAPID_PRIVATE_KEY" "")"
     if [ -z "$vapid_pub" ] || [ -z "$vapid_priv" ]; then
         echo "Warning: VAPID_PUBLIC_KEY and/or VAPID_PRIVATE_KEY is empty in ${ENV_FILE}." >&2
         echo "  Web Push notifications will be disabled until both keys are configured." >&2
+    fi
+    vapid_sub="$(get_config "VAPID_CLAIMS_EMAIL" "mailto:admin@example.com")"
+    vapid_sub_lower="$(printf '%s' "$vapid_sub" | tr '[:upper:]' '[:lower:]')"
+    if [[ "$vapid_sub_lower" == *".local"* || "$vapid_sub_lower" == *"localhost"* || "$vapid_sub_lower" == http://* ]]; then
+        echo "Warning: VAPID_CLAIMS_EMAIL ('${vapid_sub}') may be rejected by Apple APNs / py_vapid." >&2
+        echo "  Use a routable mailto: address or an origin-only https:// URL." >&2
     fi
 }
 

@@ -3,6 +3,7 @@ import json
 import logging
 import uuid
 from typing import Any, Optional, Sequence
+from urllib.parse import urlsplit
 
 from pywebpush import WebPushException, webpush
 from sqlalchemy import delete, select
@@ -22,8 +23,29 @@ DEFAULT_PUSH_TIMEOUT_SECONDS = 10.0
 
 def _build_vapid_sub_claim(raw_value: str) -> str:
     cleaned = raw_value.strip()
-    if cleaned.startswith(("mailto:", "https://", "http://")):
-        return cleaned
+    if not cleaned:
+        raise ValueError("VAPID_CLAIMS_EMAIL must not be empty.")
+
+    lower = cleaned.lower()
+    if lower.startswith("mailto:"):
+        address = cleaned[len("mailto:") :].strip()
+        if not address:
+            raise ValueError("VAPID_CLAIMS_EMAIL mailto: claim must include an email address.")
+        return f"mailto:{address}"
+    if lower.startswith("http://"):
+        raise ValueError("VAPID_CLAIMS_EMAIL must use 'mailto:' or 'https://', not 'http://'.")
+    if lower.startswith("https://"):
+        parsed = urlsplit(cleaned)
+        if not parsed.hostname:
+            raise ValueError("VAPID_CLAIMS_EMAIL https:// URL must include a hostname.")
+        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            raise ValueError(
+                "VAPID_CLAIMS_EMAIL https:// URL must be origin-only (no path, query, or fragment)."
+            )
+        if parsed.port is not None:
+            raise ValueError("VAPID_CLAIMS_EMAIL https:// URL must not include a port.")
+        host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+        return f"https://{host}"
     return f"mailto:{cleaned}"
 
 
