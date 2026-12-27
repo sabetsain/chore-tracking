@@ -27,7 +27,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_key_change_in_production}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
-      VAPID_CLAIMS_EMAIL: ${VAPID_CLAIMS_EMAIL:-admin@chores.local}
+      VAPID_CLAIMS_EMAIL: ${VAPID_CLAIMS_EMAIL:-mailto:admin@example.com}
     ports:
       - "8000:8000"
     depends_on:

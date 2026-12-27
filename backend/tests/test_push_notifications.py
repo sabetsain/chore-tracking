@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models import Household, Member, PushSubscription
 from app.services.push_service import (
+    _build_vapid_sub_claim,
     notify_household_appliance_clean,
     notify_member_chore_assignment,
     send_push_notification,
@@ -227,6 +228,21 @@ async def test_push_service_strips_keys_and_normalizes_sub_claim(db_session: Asy
         assert kwargs["vapid_claims"]["sub"] == "mailto:ops@example.com"
         assert kwargs["ttl"] == 86400
         assert kwargs["timeout"] == 10.0
+
+
+def test_default_vapid_sub_claim_is_apns_compatible():
+    from py_vapid import _check_sub
+    from app.config import Settings
+
+    default_sub = _build_vapid_sub_claim(Settings(_env_file=None).VAPID_CLAIMS_EMAIL)
+    assert default_sub.startswith(("mailto:", "https://"))
+    assert ".local" not in default_sub
+    assert "localhost" not in default_sub
+    assert _check_sub(default_sub) is True
+    assert _build_vapid_sub_claim("https://github.com") == "https://github.com"
+    assert _check_sub(_build_vapid_sub_claim("https://github.com")) is True
+    assert _build_vapid_sub_claim("ops@example.com") == "mailto:ops@example.com"
+    assert _check_sub(_build_vapid_sub_claim("ops@example.com")) is True
 
 
 @pytest.mark.asyncio

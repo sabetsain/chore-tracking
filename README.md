@@ -325,7 +325,7 @@ Set the keys in your `.env` or in `docker-compose.yml`:
 ```env
 VAPID_PRIVATE_KEY=your_base64_encoded_private_key
 VAPID_PUBLIC_KEY=your_base64_encoded_public_key
-VAPID_CLAIMS_EMAIL=mailto:admin@household.local
+VAPID_CLAIMS_EMAIL=mailto:admin@example.com
 JWT_SECRET=your_super_secret_jwt_key
 DATABASE_URL=postgresql+asyncpg://chores:chores_secret@localhost:5433/chores_db
 ```

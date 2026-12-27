@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     SESSION_COOKIE_PATH: str = "/"
     VAPID_PRIVATE_KEY: str = ""
     VAPID_PUBLIC_KEY: str = ""
-    VAPID_CLAIMS_EMAIL: str = "admin@chores.local"
+    VAPID_CLAIMS_EMAIL: str = "mailto:admin@example.com"
     SHUTDOWN_GRACE_SECONDS: float = 20.0
     WAKE_GAP_THRESHOLD_SECONDS: float = 90.0
     CLOCK_BACKWARD_SKEW_SECONDS: float = 5.0
