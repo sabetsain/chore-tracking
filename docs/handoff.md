@@ -68,11 +68,16 @@ The full 9-iteration architectural hardening refactor planned in [`docs/iterativ
   - **Cleanup & Docs**: Uninstalled `roughjs`, `framer-motion`, `lucide-react`, Tailwind CSS/PostCSS/Autoprefixer/tailwind-merge; deleted legacy `stationery/` (except `TallyCounter`), superseded `ui/` wrappers, and Tailwind configs; aligned `INTENT.md`, `index.html`, `manifest.json`, and `README.md`.
   - **Full Verification**: **209/209** backend pytest, **185/185** frontend Vitest (35 suites), clean `tsc && vite build`, and **43/43** live full-stack Playwright browser E2E checks across desktop (`1280×800`) and mobile (`390×844`) in both `g10` and `g100` themes (0 console/page/HTTP errors).
 
+- **Mobile UI Audit & Polish (`1619908`) + Daemon Redeploy Convention (`fd3fde0`)**:
+  - **Mobile UI Fixes (`1619908`)**: Centered Onboarding tabs (`Join House`, `Create House`, `Log In`) with responsive mobile sizing/padding to prevent clipping at `375px–390px`; reset invite-code `::placeholder` styling to normal sans-serif and shortened `"e.g. Maple Grove"`; set `font-size: 1rem` on Carbon form inputs below `672px` to prevent iOS Safari auto-zoom; tightened Onboarding mobile spacing with `100dvh` so `375×667` fits above the fold; updated `.chores-onboarding__icon` to theme tokens for crisp `g10`/`g100` contrast; added `aria-label="Toggle dark mode"`; polished mobile wrapping/full-width actions in `appliances.scss`, `chores.scss`, and `settings.scss`. Verified with `npm run build && npm test` (35/35 files, 185/185 tests) and live browser checks at `390×844` and `375×667` in both themes.
+  - **Daemon Redeploy & Convention (`fd3fde0`)**: Added Section 7 (*Local Daemon Deployment (Tailscale)*) to `GEMINI.md` requiring `./scripts/daemon.sh start` + `./scripts/daemon.sh status` on `main` updates affecting `frontend/`, `backend/`, or container config. Rebuilt and restarted all Podman daemon containers; `/healthz` and `/readyz` return `HTTP 200` on `http://127.0.0.1:3000`. *(Note: commit `fd3fde0` also captured 16 pre-staged auth-cookie files including `backend/tests/test_auth_cookies.py` and `frontend/src/context/AuthContext.tsx`.)*
+
 ---
 
 ## 4. Next Steps
 
 - Archive completed OpenSpec changes (`container-daemon-tailscale-hosting` and `carbon-design-system-overhaul`) via `/openspec-bulk-archive-change` whenever ready.
+- Optional mobile accessibility polish: Carbon's `PasswordInput` visibility eye toggle inside the optional PIN field on Onboarding currently lacks an accessible label in the accessibility tree.
 - Optional mobile remote access: enable Tailscale Serve (`./scripts/daemon.sh tailscale-enable`, or `tailscale serve --bg --https=8443 http://127.0.0.1:3000` if port `443` is already used by `job-agent`) and set `CORS_ORIGIN_REGEX` in `.env`.
 
 ---
@@ -89,3 +94,4 @@ The full 9-iteration architectural hardening refactor planned in [`docs/iterativ
 - Query `graphify-out/graph.json` before exploring or modifying code; refresh with `/graphify --update` after code/spec changes when available.
 - Evaluate OpenSpec vs. lightweight plan before starting changes, and delegate code implementation to subagents.
 - Always commit completed work with clear messages; never delete git worktrees.
+- After merging or committing changes to `main` affecting `frontend/`, `backend/`, or container config, rebuild and restart the Tailscale-serving daemon containers with `./scripts/daemon.sh start` and verify with `./scripts/daemon.sh status`.
