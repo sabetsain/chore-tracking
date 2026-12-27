@@ -249,7 +249,7 @@ cmd_start() {
     detect_engine
 
     echo "Starting daemon stack with ${ENGINE} (${COMPOSE_FILES[*]})..."
-    run_compose up -d "${build_flag[@]}"
+    run_compose up -d ${build_flag[@]+"${build_flag[@]}"}
     echo "Daemon stack started on http://127.0.0.1:${APP_PORT}"
 }
 
