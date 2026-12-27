@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Response, status
 
 from app.config import settings
 from app.events import UnitOfWork, get_uow
+from app.exceptions import PushNotConfiguredError
 from app.models import Member
 from app.schemas import (
     PushSubscriptionCreate,
@@ -18,7 +19,13 @@ router = APIRouter(prefix="/api/v1/push", tags=["push"])
 
 @router.get("/vapid-public-key", response_model=VapidPublicKeyResponse, status_code=status.HTTP_200_OK)
 async def get_vapid_public_key():
-    return VapidPublicKeyResponse(public_key=settings.VAPID_PUBLIC_KEY)
+    public_key = settings.VAPID_PUBLIC_KEY.strip()
+    private_key = settings.VAPID_PRIVATE_KEY.strip()
+    if not public_key or not private_key:
+        raise PushNotConfiguredError(
+            "Web Push is not configured on this server (missing VAPID keys)."
+        )
+    return VapidPublicKeyResponse(public_key=public_key)
 
 
 @router.post("/subscribe", response_model=PushSubscriptionOut, status_code=status.HTTP_201_CREATED)

@@ -126,3 +126,9 @@ class ChoreValidationError(ValidationError):
 
 class ChorePermissionError(ForbiddenError):
     code = "chore_permission_error"
+
+
+# --- Push notification domain errors ---
+class PushNotConfiguredError(DomainError):
+    status_code = 503
+    code = "push_not_configured"

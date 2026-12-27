@@ -153,6 +153,14 @@ check_env_and_secret() {
         echo "" >&2
         exit 1
     fi
+
+    local vapid_pub vapid_priv
+    vapid_pub="$(get_config "VAPID_PUBLIC_KEY" "")"
+    vapid_priv="$(get_config "VAPID_PRIVATE_KEY" "")"
+    if [ -z "$vapid_pub" ] || [ -z "$vapid_priv" ]; then
+        echo "Warning: VAPID_PUBLIC_KEY and/or VAPID_PRIVATE_KEY is empty in ${ENV_FILE}." >&2
+        echo "  Web Push notifications will be disabled until both keys are configured." >&2
+    fi
 }
 
 probe_endpoint() {

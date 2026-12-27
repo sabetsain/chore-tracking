@@ -28,10 +28,36 @@ async def create_test_member_and_household(db_session: AsyncSession) -> tuple[Ho
 
 @pytest.mark.asyncio
 async def test_get_vapid_public_key(client: AsyncClient):
-    with patch.object(settings, "VAPID_PUBLIC_KEY", "test_public_vapid_key_123"):
+    with patch.object(settings, "VAPID_PUBLIC_KEY", "test_public_vapid_key_123"), \
+         patch.object(settings, "VAPID_PRIVATE_KEY", "test_private_vapid_key_456"):
         res = await client.get("/api/v1/push/vapid-public-key")
         assert res.status_code == 200
         assert res.json() == {"public_key": "test_public_vapid_key_123"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "public_key,private_key",
+    [
+        ("", ""),
+        ("only_public", ""),
+        ("", "only_private"),
+        ("   ", "valid_private"),
+        ("valid_public", "   "),
+    ],
+)
+async def test_get_vapid_public_key_unconfigured_returns_503(
+    client: AsyncClient,
+    public_key: str,
+    private_key: str,
+):
+    with patch.object(settings, "VAPID_PUBLIC_KEY", public_key), \
+         patch.object(settings, "VAPID_PRIVATE_KEY", private_key):
+        res = await client.get("/api/v1/push/vapid-public-key")
+        assert res.status_code == 503
+        body = res.json()
+        assert body["code"] == "push_not_configured"
+        assert "VAPID" in body["detail"]
 
 
 @pytest.mark.asyncio
