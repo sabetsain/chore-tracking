@@ -6,12 +6,12 @@ See [`proposal.md`](./proposal.md) for motivation and scope.
 
 Currently, `sabetsain/chore-tracking` consists of three services defined in `docker-compose.yml` (`db` PostgreSQL 16, `backend` FastAPI + SQLAlchemy 2 async + in-memory WebSocket `ConnectionManager` + `timer_sweeper.py`, and `frontend` Vite React SPA served by Nginx). Per `INTENT.md §3`, the backend intentionally runs with `--workers 1` (single-node self-hosted model) because `ConnectionManager`, `_ws_tickets`, and `timer_sweeper` live in-process.
 
-By contrast, `sabetsain/job-agent` runs a hardened single-container background daemon (`src/job_agent/daemon/{config,scheduler,runtime}.py`, `Containerfile`, `compose.yaml`, `compose.podman.yaml`) engineered for a personal laptop that sleeps and wakes. This design adapts `job-agent`'s proven daemon patterns to `chore-tracking`'s 3-container web stack while adding ≥ 8 concurrent client capacity and Tailscale Serve ingress.
+This design introduces a hardened, sleep/wake-resilient container daemon runtime for the 3-container web stack while adding ≥ 8 concurrent client capacity and Tailscale Serve ingress.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Achieve full container-daemon parity with `job-agent` (hardened non-root containers, Podman + Docker Compose parity, `/healthz` + `/readyz` probes, degraded-state recovery, cooperative `SIGTERM` shutdown, sleep/wake catch-up, and thin OS login bootstrap).
+- Provide a hardened, self-contained container daemon runtime (non-root containers, Podman + Docker Compose parity, `/healthz` + `/readyz` probes, degraded-state recovery, cooperative `SIGTERM` shutdown, sleep/wake catch-up, and thin OS login bootstrap).
 - Guarantee reliable operation for ≥ 8 simultaneous client instances (with headroom for 24–32+ connections) during normal activity and post-wake reconnect storms, including always-open tablets/tabs after multi-hour laptop sleep.
 - Support zero-friction HTTPS/WSS + PWA + Web Push access over Tailscale (`tailscale serve`) without exposing the laptop to public LAN or internet traffic.
 - Structure implementation into incremental, TDD-verified vertical slices (`tasks.md`) that keep all existing tests green at every iteration.
@@ -58,7 +58,7 @@ By contrast, `sabetsain/job-agent` runs a hardened single-container background d
 
 ### 6. Thin Host Lifecycle Script (`scripts/daemon.sh`) with OS Auto-Start
 - **Decision**: Provide `scripts/daemon.sh` that auto-detects `podman compose` vs `docker compose` (preferring Podman if active), invokes `compose.daemon.yaml` (+ `compose.podman.yaml` for Podman), pre-checks `.env` for non-default `JWT_SECRET`, queries `/healthz` + `/readyz` on `status`, streams `pg_dump` on `backup`, wraps `tailscale serve` on `tailscale-*`, and generates user-level `launchd` (macOS) or `systemd --user` (Linux) units on `install`/`uninstall`.
-- **Rationale**: Mirrors `job-agent`'s zero-app-logic host bootstrap principle—all runtime behavior stays inside the containers, and host scripts only manage container lifecycle at login.
+- **Rationale**: Keeps a strict zero-app-logic host bootstrap boundary—all runtime behavior stays inside the containers, and host scripts only manage container lifecycle at login.
 
 ## Risks / Trade-offs
 

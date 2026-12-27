@@ -2,7 +2,7 @@
 
 ## Why
 
-The Household Coordination App (`sabetsain/chore-tracking`) is currently packaged only for interactive local development (`./scripts/dev.sh` and `docker-compose.yml` with `--reload`), lacking a hardened container daemon runtime, sleep/wake recovery, structured health/readiness probes, and Tailscale-ready multi-client hosting. Hosting the app continuously on a personal laptop—running whenever the laptop is awake, pausing cleanly when it sleeps, serving at least 8 concurrent household client instances, and exposing HTTPS/WSS safely over Tailscale—requires simulating the proven container daemon architecture from `sabetsain/job-agent` adapted for `chore-tracking`'s 3-container web stack (`db`, `backend`, `frontend`).
+The Household Coordination App (`sabetsain/chore-tracking`) is currently packaged only for interactive local development (`./scripts/dev.sh` and `docker-compose.yml` with `--reload`), lacking a hardened container daemon runtime, sleep/wake recovery, structured health/readiness probes, and Tailscale-ready multi-client hosting. Hosting the app continuously on a personal laptop—running whenever the laptop is awake, pausing cleanly when it sleeps, serving at least 8 concurrent household client instances, and exposing HTTPS/WSS safely over Tailscale—requires a hardened container daemon architecture tailored to the app's 3-container web stack (`db`, `backend`, `frontend`).
 
 ## What Changes
 
