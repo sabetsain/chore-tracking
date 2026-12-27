@@ -54,29 +54,36 @@ The full 9-iteration architectural hardening refactor planned in [`docs/iterativ
 
 ---
 
-## 3. Active OpenSpec Change — Ready for Implementation
+## 3. Recently Completed OpenSpec Change
 
-- **Change**: [`openspec/changes/container-daemon-tailscale-hosting/`](../openspec/changes/container-daemon-tailscale-hosting/) (`proposal.md`, `specs/container-daemon-hosting/spec.md`, `design.md`, `tasks.md`)
-- **Status**: **All 4 planning artifacts complete, reviewed, and validated (`openspec validate container-daemon-tailscale-hosting` passes with zero errors/warnings). Ready for `/openspec-apply-change`.**
-- **Summary**: Introduces a hardened laptop container daemon runtime for `chore-tracking`'s 3-container stack (`db`, `backend`, `frontend`) so the server runs whenever the laptop is awake, pauses/recovers cleanly across laptop sleep/wake cycles, serves **≥ 8 concurrent client instances**, and exposes HTTPS/WSS safely via **Tailscale Serve** (`https://<machine>.<tailnet>.ts.net` -> `http://127.0.0.1:${APP_PORT:-3000}`).
-- **Iterative TDD Implementation Plan (5 Iterations, 15 Tasks)**:
-  1. **Iteration 1 (Tasks 1.1–1.3)**: `DaemonRuntimeStatus` + pure wake/clock/backoff helpers (`backend/app/workers/daemon_runtime.py`), `GET /healthz` + `GET /readyz` (via `Depends(get_db)`), cooperative `SIGTERM` shutdown with `ws_manager.close_all(1001)` and bounded `drain_background_tasks(timeout=...)`.
-  2. **Iteration 2 (Tasks 2.1–2.3)**: Laptop sleep/wake gap detection, backward-clock sanity guard, and transient post-wake DB `degraded` backoff/recovery in `timer_sweeper.py`, plus persistent capped-backoff WebSocket reconnect in `useHouseholdWebSocket.ts` for always-open tablets/tabs across multi-hour sleep.
-  3. **Iteration 3 (Tasks 3.1–3.3)**: Right-sized async DB pool (`DB_POOL_SIZE=12`, `DB_MAX_OVERFLOW=20`, `DB_POOL_TIMEOUT=15`), concurrent timeout-bounded `ws_manager.broadcast()` with stalled-socket cleanup, `CORS_ORIGIN_REGEX` (blank normalized to `None`), `FORWARDED_ALLOW_IPS` (`ProxyHeadersMiddleware` rate-limit tests), and automated ≥ 8-instance concurrency test suite (`backend/tests/test_concurrency.py`).
-  4. **Iteration 4 (Tasks 4.1–4.3)**: Hardened non-root `backend/Dockerfile` (`appuser`, `exec uvicorn`, stdlib `HEALTHCHECK`) & `frontend/Dockerfile` (`nginxinc/nginx-unprivileged:alpine` on `:8080`, BusyBox `wget` `HEALTHCHECK`), Nginx `$connection_upgrade` + `keepalive 32` + `server_name _;` + forwarded-proto preservation, `docker-compose.yml` port `3000:8080` alignment, `compose.daemon.yaml` (with minimal `db` `cap_add` exceptions), `compose.podman.yaml`, and `.env.example`.
-  5. **Iteration 5 (Tasks 5.1–5.3)**: Thin zero-app-logic `scripts/daemon.sh` (`start`/`stop`/`restart`/`status`/`logs`/`backup`/`install`/`uninstall`/`tailscale-*` with macOS `launchd` and Linux `systemd --user` login bootstrap), `README.md` self-hosting runbook, and full backend/frontend regression verification.
-- **Next Session Entry Point**: Start directly with `openspec instructions apply --change "container-daemon-tailscale-hosting" --json` (or `/openspec-apply-change`) and work through Iterations 1–5 via TDD.
+- **Container Daemon & Tailscale Self-Hosting** (`openspec/changes/container-daemon-tailscale-hosting/`, commit `4cf6ebb` + `c80eda6`):
+  - Implemented `DaemonRuntimeStatus` + wake/clock/backoff helpers (`backend/app/workers/daemon_runtime.py`), `/healthz` + `/readyz`, cooperative `SIGTERM` shutdown with `ws_manager.close_all(1001)`, sleep/wake gap detection in `timer_sweeper.py`, persistent capped-backoff WS reconnect, right-sized DB pool + concurrent timeout-bounded `ws_manager.broadcast()`, hardened non-root Dockerfiles + Nginx config, `compose.daemon.yaml` / `compose.podman.yaml`, `scripts/daemon.sh`, and automated ≥ 8-instance concurrency tests (`backend/tests/test_concurrency.py`). *(Ready to archive via `/openspec-archive-change` whenever desired.)*
 
 ---
 
-## 4. Knowledge Graph & Future Roadmap
+## 4. Active OpenSpec Change — Ready for Implementation
+
+- **Change**: [`openspec/changes/carbon-design-system-overhaul/`](../openspec/changes/carbon-design-system-overhaul/) (`proposal.md`, `design.md`, `tasks.md`, and 6 delta specs under `specs/`)
+- **Design System Spec**: [`DESIGN.md`](../DESIGN.md) — **overhauled for IBM Carbon Design System v11** (`@carbon/react`, `@carbon/styles`, `@carbon/icons-react`, `g10` light / `g100` dark, IBM Plex Sans/Mono, 2x Responsive Grid, Carbon UI Shell + semantic mobile bottom 3-tab bar, progressive-disclosure `OverflowMenu`, `size="lg"` `48px` touch targets, optional Web Audio & confetti).
+- **Status**: **All 4 planning artifacts complete, reviewed by parallel Technical & Design reviewers, updated, and validated (`openspec validate carbon-design-system-overhaul` passes with zero errors). Ready for `/openspec-apply-change`.**
+- **Live Audit & Review Highlights Captured in Spec**:
+  - **Backend fixes (Iteration 1)**: Add `DELETE /api/v1/appliances/{appliance_id}` (`204 No Content`, `passive_deletes=True` cascade on `Appliance.state_logs`, `APPLIANCE_DELETED` WS event) and shared `UtcDatetime` serializer across all `*Out` schemas to eliminate the 1-hour UTC-vs-local timer/elapsed offset bug.
+  - **Carbon v11 Foundation (Iteration 1)**: Install `@carbon/react`, `@carbon/styles`, `@carbon/icons-react`, `sass`; emit root `.cds--g10`/`.cds--g100` zone classes for portaled overlays; require `<Layer>` nesting inside `<Tile>`s; disable Tailwind Preflight + global `:focus-visible` during migration; set `test: { css: false }` in `vite.config.ts` and add `ResizeObserver`/`scrollIntoView` shims; add `parseUtcDate()` (with SQLite space separator and `NaN` guards) in `frontend/src/utils/time.ts`.
+  - **App Shell & Onboarding (Iteration 2)**: `48px` canonical dark Carbon `<Header>` + `<HeaderPanel>` + semantic mobile bottom `<nav aria-label="Primary navigation">` (`z-index: 5000`, `min-height: 56px`, `aria-current="page"`, safe-area padding) fixing `390px` tab overflow; Carbon Onboarding with always-required Invite Code on `Log In` and `6-character code` placeholder.
+  - **Appliances & Chores Overhaul (Iterations 3–4)**: Flush 3-up/2-up/1-up CSS Grid tracks inside `<Column sm={4} md={8} lg={16}>`; calm Sentence-case `<Tag>`s (`Dirty` = `warm-gray`, `Ready to empty` = `teal`); lifted delete/reset confirmation `<Modal danger>`; unambiguous `single_weekly` `Mark Done`/`Undo` CTA; 1-tap `continuous_duty` `+ Log Duty` + `Log with note` single `48px` row with crisp geometric tally marks (zero `roughjs`); `Re-shuffle` confirmation, `1 pt` pluralization, preset name prefill, loading skeletons, and accurate empty states.
+  - **Settings & Cleanup (Iteration 5)**: Carbon `<Toggle>` switches & `<Layer>`-wrapped `<CodeSnippet type="inline">`, mobile toasts at `top: 56px`, remove `roughjs`, `framer-motion`, `lucide-react`, Tailwind packages/configs, legacy `stationery/`/`ui/` wrappers, and `index.html` Google Fonts; align `INTENT.md` (§5, §8, §9) and `manifest.json`.
+- **Next Session Entry Point**: Start directly with `openspec instructions apply --change "carbon-design-system-overhaul" --json` (or `/openspec-apply-change`) and work through Iterations 1–5 via TDD.
+
+---
+
+## 5. Knowledge Graph & Future Roadmap
 
 - **Knowledge Graph Freshness (`graphify-out/`)**: `graphify` CLI was **not installed** in the remote execution VM during Iterations 1–9 or this OpenSpec planning pass, so `graphify-out/{graph.json,graph.html,GRAPH_REPORT.md,manifest.json}` reflect the pre-refactor baseline (`192b6f1`). Run `/graphify --update` on a machine with `graphify` installed to refresh the graph against current `HEAD`.
 - **Future Work**: Any subsequent product capabilities (e.g. Roadmap Phases 2–4) should start with a dedicated OpenSpec proposal grounded in [`INTENT.md`](../INTENT.md) and [`DESIGN.md`](../DESIGN.md).
 
 ---
 
-## 5. Working Conventions (`GEMINI.md`)
+## 6. Working Conventions (`GEMINI.md`)
 
 - Query `graphify-out/graph.json` before exploring or modifying code; refresh with `/graphify --update` after code/spec changes when available.
 - Evaluate OpenSpec vs. lightweight plan before starting changes, and delegate code implementation to subagents.
