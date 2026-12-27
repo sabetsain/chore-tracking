@@ -532,10 +532,11 @@ async def test_reshuffle_inactive_guard_and_push_on_reshuffle(client: AsyncClien
     assert inactive_res.status_code == 400
     assert "not active" in inactive_res.json()["detail"].lower()
 
-    await client.post("/api/v1/chores/rotation/activate", headers=headers)
+    # Create chore before activating so LPT rotation sets the week's baseline owner
+    # (independent of odd/even week parity), then reassign away so reshuffle changes owner.
     await client.post("/api/v1/chores", headers=headers, json={"title": "Clean Bath", "effort_weight": 3})
+    await client.post("/api/v1/chores/rotation/activate", headers=headers)
 
-    # Reassign so reshuffle actually changes owner, then verify push alert fires
     assignments = (await client.get("/api/v1/chores/assignments", headers=headers)).json()
     members = (await client.get("/api/v1/members", headers=headers)).json()
     other_member = next(m for m in members if m["id"] != assignments[0]["member_id"])
