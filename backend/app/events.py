@@ -66,11 +66,36 @@ async def dispatch_push_isolated(
             logger.exception("Isolated push dispatch failed")
 
 
-async def drain_background_tasks() -> None:
+async def drain_background_tasks(timeout: Optional[float] = None) -> None:
     if not _background_tasks:
         return
-    pending = list(_background_tasks)
-    await asyncio.gather(*pending, return_exceptions=True)
+    pending = set(_background_tasks)
+    if timeout is None:
+        await asyncio.gather(*pending, return_exceptions=True)
+        return
+
+    if timeout <= 0:
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        return
+
+    done, still_pending = await asyncio.wait(pending, timeout=timeout)
+    if still_pending:
+        logger.warning(
+            "Cancelling %s background task(s) exceeding shutdown drain timeout (%.2fs)",
+            len(still_pending),
+            timeout,
+        )
+        for task in still_pending:
+            task.cancel()
+        await asyncio.gather(*still_pending, return_exceptions=True)
+
+    for task in done:
+        try:
+            task.result()
+        except Exception:
+            logger.exception("Background task failed during shutdown drain")
 
 
 class InMemoryWebSocketPublisher:

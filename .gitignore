@@ -25,3 +25,4 @@ graphify-out/cache/
 
 # Scratch & Temporary
 .tmp/
+backups/

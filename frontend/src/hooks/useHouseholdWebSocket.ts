@@ -3,9 +3,9 @@ import { QueryClient } from '@tanstack/react-query';
 import { Appliance, ChoreAssignment, WebSocketEvent } from '../types';
 import { api, ApiError } from '../api/client';
 
-const MAX_RECONNECT_ATTEMPTS = 8;
 const BASE_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30000;
+const MAX_BACKOFF_EXPONENT = 10;
 const MAX_JITTER_MS = 500;
 const HEARTBEAT_INTERVAL_MS = 30000;
 
@@ -68,12 +68,14 @@ export function useHouseholdWebSocket({
 
     const scheduleReconnect = () => {
       if (isUnmounted || terminalClose) return;
-      if (attempt >= MAX_RECONNECT_ATTEMPTS) return;
 
       clearReconnectTimer();
-      const baseDelay = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * Math.pow(2, attempt));
+      const baseDelay = Math.min(
+        MAX_BACKOFF_MS,
+        BASE_BACKOFF_MS * Math.pow(2, Math.min(attempt, MAX_BACKOFF_EXPONENT))
+      );
       const jitter = Math.floor(Math.random() * MAX_JITTER_MS);
-      attempt += 1;
+      attempt = Math.min(attempt + 1, MAX_BACKOFF_EXPONENT);
 
       reconnectTimeoutRef.current = setTimeout(() => {
         reconnectTimeoutRef.current = null;

@@ -269,3 +269,132 @@ def test_settings_rejects_default_jwt_secret_in_production():
     prod = Settings(ENVIRONMENT="production", JWT_SECRET="super-strong-custom-secret")
     assert prod.ENVIRONMENT == "production"
 
+
+@pytest.mark.asyncio
+async def test_proxy_headers_isolate_login_rate_limits_per_forwarded_ip(db_session):
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    from app.config import settings
+    from app.database import get_db
+    from app.events import get_push_session_factory
+    from app.main import app
+
+    test_session_factory = async_sessionmaker(
+        bind=db_session.bind,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+    async def override_get_db():
+        yield db_session
+
+    def override_get_push_session_factory():
+        return test_session_factory
+
+    trusted = [ip.strip() for ip in settings.FORWARDED_ALLOW_IPS.split(",") if ip.strip()]
+    proxied_app = ProxyHeadersMiddleware(app, trusted_hosts=trusted)
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_push_session_factory] = override_get_push_session_factory
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=proxied_app, client=("127.0.0.1", 50000)),
+            base_url="http://test",
+        ) as proxied_client:
+            create_res = await proxied_client.post(
+                "/api/v1/households",
+                json={"name": "Tailscale House", "nickname": "Alice", "pin": "1234"},
+            )
+            assert create_res.status_code == 201
+            hh_id = create_res.json()["household"]["id"]
+
+            # Client A (Tailscale IP 100.64.0.1) exhausts 5 failed login attempts.
+            for _ in range(5):
+                r = await proxied_client.post(
+                    "/api/v1/auth/login",
+                    json={"household_id": hh_id, "nickname": "Alice", "pin": "0000"},
+                    headers={"X-Forwarded-For": "100.64.0.1"},
+                )
+                assert r.status_code == 401
+
+            blocked_a = await proxied_client.post(
+                "/api/v1/auth/login",
+                json={"household_id": hh_id, "nickname": "Alice", "pin": "1234"},
+                headers={"X-Forwarded-For": "100.64.0.1"},
+            )
+            assert blocked_a.status_code == 429
+
+            # Client B (Tailscale IP 100.64.0.2) is NOT blocked even for the same member.
+            ok_b = await proxied_client.post(
+                "/api/v1/auth/login",
+                json={"household_id": hh_id, "nickname": "Alice", "pin": "1234"},
+                headers={"X-Forwarded-For": "100.64.0.2"},
+            )
+            assert ok_b.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_cors_origin_regex_allows_tailscale_and_blank_disables_wildcard():
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from httpx import ASGITransport, AsyncClient
+
+    from app.config import Settings
+
+    def _build_cors_app(raw_regex: str) -> FastAPI:
+        cfg = Settings(CORS_ORIGIN_REGEX=raw_regex)
+        test_app = FastAPI()
+        test_app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cfg.CORS_ORIGINS,
+            allow_origin_regex=cfg.CORS_ORIGIN_REGEX,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+        @test_app.get("/ping")
+        async def ping():
+            return {"ok": True}
+
+        return test_app
+
+    # Configured Tailscale regex allows *.ts.net and rejects unrelated origins.
+    ts_app = _build_cors_app(r"^https://.*\.ts\.net$")
+    async with AsyncClient(transport=ASGITransport(app=ts_app), base_url="http://test") as c:
+        ok = await c.options(
+            "/ping",
+            headers={
+                "Origin": "https://laptop.tailnet.ts.net",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert ok.status_code == 200
+        assert ok.headers.get("access-control-allow-origin") == "https://laptop.tailnet.ts.net"
+
+        denied = await c.options(
+            "/ping",
+            headers={
+                "Origin": "https://evil.example.com",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert denied.headers.get("access-control-allow-origin") is None
+
+    # Blank/whitespace CORS_ORIGIN_REGEX normalizes to None (must NOT match arbitrary origins).
+    blank_app = _build_cors_app("   ")
+    async with AsyncClient(transport=ASGITransport(app=blank_app), base_url="http://test") as c:
+        denied_blank = await c.options(
+            "/ping",
+            headers={
+                "Origin": "https://evil.example.com",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert denied_blank.headers.get("access-control-allow-origin") is None
+
+

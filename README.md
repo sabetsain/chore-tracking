@@ -49,6 +49,112 @@ docker compose --profile full down
 
 ---
 
+## 💻 Laptop Container Daemon & Tailscale Hosting
+
+Run the hardened, non-root 3-container daemon stack (`db`, `backend`, `frontend`) continuously while your laptop is awake, bound strictly to loopback (`127.0.0.1:${APP_PORT:-3000}`) and optionally exposed over HTTPS/WSS to your household via `tailscale serve`.
+
+### 1. Configure `.env` with Production Secrets
+
+Copy `.env.example` to `.env` and replace the default `JWT_SECRET` (and `POSTGRES_PASSWORD`) before starting:
+
+```bash
+cp .env.example .env
+openssl rand -hex 32   # Paste output into JWT_SECRET in .env
+```
+
+Key daemon variables in `.env`:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ENVIRONMENT` | `production` (in `compose.daemon.yaml`) | Rejects default `JWT_SECRET` at boot when not `development` |
+| `APP_PORT` | `3000` | Loopback port mapped to Nginx `:8080` (`127.0.0.1:${APP_PORT}:8080`) |
+| `JWT_SECRET` | *(required)* | Strong random secret (`openssl rand -hex 32`) |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `chores` / `chores_secret` / `chores_db` | PostgreSQL credentials (`postgres_daemon_data` named volume) |
+| `CORS_ORIGINS` | `["http://localhost:3000","http://127.0.0.1:3000"]` | Allowed browser origins |
+| `CORS_ORIGIN_REGEX` | *(blank → `None`)* | Optional regex for Tailscale MagicDNS (e.g. `^https://[a-zA-Z0-9-]+\.[a-zA-Z0-9-]+\.ts\.net$`) |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | Trusted proxy CIDRs for per-client IP rate limiting |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` / `DB_POOL_TIMEOUT` | `12` / `20` / `15` | Async SQLAlchemy pool sized for ≥ 8 concurrent clients |
+| `WS_SEND_TIMEOUT_SECONDS` / `SHUTDOWN_GRACE_SECONDS` | `5.0` / `20.0` | Stalled-socket timeout and graceful `SIGTERM` drain cap |
+| `WAKE_GAP_THRESHOLD_SECONDS` / `CLOCK_BACKWARD_SKEW_SECONDS` | `90.0` / `5.0` | Sleep/wake catch-up threshold and backward-clock guard |
+
+### 2. Start, Stop & Inspect via `./scripts/daemon.sh`
+
+`scripts/daemon.sh` auto-detects `podman compose` (preferred when active) or `docker compose`. Override with `CONTAINER_ENGINE=podman` or `CONTAINER_ENGINE=docker`.
+
+```bash
+./scripts/daemon.sh start             # Validates .env/JWT_SECRET and runs compose up -d --build
+./scripts/daemon.sh start --no-build  # Start without rebuilding images
+./scripts/daemon.sh status            # Engine info, container states, /healthz, and /readyz
+./scripts/daemon.sh logs              # Follow logs for all services (--tail=100)
+./scripts/daemon.sh logs backend      # Follow logs for one service (db, backend, frontend)
+./scripts/daemon.sh restart           # Restart stack cleanly (or: restart backend)
+./scripts/daemon.sh stop              # Stop stack (preserves postgres_daemon_data volume)
+```
+
+Equivalent direct Compose commands:
+
+```bash
+# Podman (rootless)
+podman compose -f compose.daemon.yaml -f compose.podman.yaml up -d --build
+
+# Docker
+docker compose -f compose.daemon.yaml up -d --build
+```
+
+### 3. OS Login Auto-Start
+
+Register a user-level login unit so the daemon stack starts automatically whenever you sign in (with no app logic on the host):
+
+```bash
+./scripts/daemon.sh install     # Enable OS auto-start
+./scripts/daemon.sh uninstall   # Disable and remove OS auto-start unit
+```
+
+- **macOS (`Darwin`)**: installs `~/Library/LaunchAgents/com.sabetsain.chore-tracking.plist` (runs `podman machine start || true` when using Podman, then `./scripts/daemon.sh start --no-build`).
+- **Linux**: installs `~/.config/systemd/user/chore-tracking.service` and runs `systemctl --user enable --now chore-tracking.service`. For headless boot before login, run `loginctl enable-linger "$USER"`.
+
+### 4. HTTPS / WSS Access over Tailscale Serve
+
+Expose the loopback-bound frontend (`http://127.0.0.1:${APP_PORT:-3000}`) safely to your tailnet with automatic Let's Encrypt HTTPS for PWAs, Web Push, and `wss://` WebSockets:
+
+```bash
+./scripts/daemon.sh tailscale-enable   # Runs: tailscale serve --bg http://127.0.0.1:${APP_PORT:-3000}
+./scripts/daemon.sh tailscale-status   # Shows active tailscale serve routes
+./scripts/daemon.sh tailscale-disable  # Disables HTTPS proxy on port 443
+```
+
+Make sure `CORS_ORIGIN_REGEX` in `.env` allows your MagicDNS hostname if cross-origin requests are used, then restart the stack (`./scripts/daemon.sh restart`).
+
+### 5. On-Demand Database Backup & Restore
+
+Create a timestamped gzipped `pg_dump` in `./backups/` without stopping the running server:
+
+```bash
+./scripts/daemon.sh backup
+# Outputs: ./backups/chore_tracking_<YYYYMMDDTHHMMSSZ>.sql.gz
+```
+
+Restore a backup into the running `db` container (match `POSTGRES_USER` / `POSTGRES_DB` from `.env`):
+
+```bash
+# Docker
+gunzip -c backups/chore_tracking_<timestamp>.sql.gz \
+  | docker compose -f compose.daemon.yaml exec -T db psql -U chores -d chores_db
+
+# Podman
+gunzip -c backups/chore_tracking_<timestamp>.sql.gz \
+  | podman compose -f compose.daemon.yaml -f compose.podman.yaml exec -T db psql -U chores -d chores_db
+```
+
+### 6. Troubleshooting
+
+- **Probes**: `GET http://127.0.0.1:3000/healthz` returns `200` with live daemon state (`starting`, `running`, `degraded`, `stopping`), `db_ok`, `sweeper_ok`, `active_ws_connections`, `last_sweep_at`, `last_wake_at`, and `last_error`. `GET /readyz` returns `200` only when DB and sweeper are healthy (`503` otherwise).
+- **Startup fails with `JWT_SECRET` error**: Ensure `.env` exists and `JWT_SECRET` is neither empty nor `dev_jwt_secret_key_change_in_production` (`openssl rand -hex 32`).
+- **Sleep / wake recovery**: After waking the laptop, the timer sweeper detects elapsed sleep gaps (`> WAKE_GAP_THRESHOLD_SECONDS`), updates `last_wake_at`, and runs an immediate catch-up sweep. Open browser tabs/tablets automatically reconnect via capped backoff (30s + jitter). If the DB is still resuming, `/readyz` temporarily returns `503` (`state="degraded"`) until connectivity recovers.
+- **Inspect logs**: `./scripts/daemon.sh logs backend` or `./scripts/daemon.sh status`.
+
+---
+
 ## 🛠️ Hybrid Local Development Setup
 
 In the hybrid setup, PostgreSQL runs isolated in a lightweight Docker container while FastAPI and Vite run natively on the host for instant hot-reloading and direct debugger attachment.

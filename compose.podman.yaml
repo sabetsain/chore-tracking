@@ -1,0 +1,32 @@
+# Rootless Podman overrides for compose.daemon.yaml.
+# Usage: podman compose -f compose.daemon.yaml -f compose.podman.yaml up -d
+#
+# Intentionally does NOT set userns_mode: keep-id on db (postgres uid 70) or
+# frontend (nginx uid 101), because keep-id remaps those internal UIDs and
+# breaks ownership of named volumes / unprivileged image files. Because
+# compose.daemon.yaml uses named volumes (postgres_daemon_data) instead of host
+# bind mounts, rootless Podman handles volume ownership cleanly out of the box.
+
+services:
+  db:
+    logging:
+      driver: k8s-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    # If a host bind mount is ever added to backend, add:
+    #   userns_mode: "keep-id:uid=10001,gid=10001"
+    logging:
+      driver: k8s-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    logging:
+      driver: k8s-file
+      options:
+        max-size: "10m"
+        max-file: "3"

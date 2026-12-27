@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 import time
 import uuid
@@ -8,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.config import settings
 from app.database import async_session_maker
 from app.models import Member
 from app.security import get_current_member
@@ -95,21 +97,90 @@ class ConnectionManager:
             except Exception:
                 pass
 
-    async def broadcast(self, household_id: uuid.UUID, event: str, data: Any) -> None:
+    @property
+    def active_count(self) -> int:
+        return sum(len(conns) for conns in self.active_connections.values())
+
+    async def close_all(
+        self,
+        code: int = 1001,
+        reason: str = "Server shutting down",
+        *,
+        per_socket_timeout: float = 2.0,
+    ) -> int:
+        """Close all active WebSocket connections concurrently with a bounded per-socket timeout."""
+        targets: list[tuple[uuid.UUID, WebSocket]] = [
+            (household_id, ws)
+            for household_id, conns in list(self.active_connections.items())
+            for ws in list(conns.keys())
+        ]
+        if not targets:
+            return 0
+
+        for household_id, ws in targets:
+            self.disconnect(household_id, ws)
+
+        async def _close_one(ws: WebSocket) -> None:
+            try:
+                await asyncio.wait_for(
+                    ws.close(code=code, reason=reason),
+                    timeout=per_socket_timeout,
+                )
+            except Exception:
+                pass
+
+        await asyncio.gather(*(_close_one(ws) for _, ws in targets), return_exceptions=True)
+        return len(targets)
+
+    async def broadcast(
+        self,
+        household_id: uuid.UUID,
+        event: str,
+        data: Any,
+        *,
+        send_timeout: Optional[float] = None,
+    ) -> None:
         conns = self.active_connections.get(household_id)
         if not conns:
             return
 
+        timeout = settings.WS_SEND_TIMEOUT_SECONDS if send_timeout is None else send_timeout
         message = {"event": event, "data": data}
-        dead_connections: list[WebSocket] = []
-        for connection in list(conns.keys()):
+        targets = list(conns.keys())
+
+        async def _send_one(ws: WebSocket) -> Optional[WebSocket]:
             try:
-                await connection.send_json(message)
+                await asyncio.wait_for(ws.send_json(message), timeout=timeout)
+                return None
             except Exception:
-                dead_connections.append(connection)
+                return ws
+
+        results = await asyncio.gather(
+            *(_send_one(ws) for ws in targets),
+            return_exceptions=True,
+        )
+        dead_connections = [
+            r for r in results if r is not None and not isinstance(r, BaseException)
+        ]
+        if not dead_connections:
+            return
 
         for dead in dead_connections:
             self.disconnect(household_id, dead)
+
+        async def _close_dead(ws: WebSocket) -> None:
+            try:
+                await asyncio.wait_for(
+                    ws.close(code=1011, reason="Send timeout or error"),
+                    timeout=1.0,
+                )
+            except Exception:
+                pass
+
+        await asyncio.gather(
+            *(_close_dead(dead) for dead in dead_connections),
+            return_exceptions=True,
+        )
 
 
 ws_manager = ConnectionManager()

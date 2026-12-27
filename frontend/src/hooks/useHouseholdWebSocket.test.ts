@@ -463,4 +463,138 @@ describe('useHouseholdWebSocket hook (Iteration 6)', () => {
     });
     expect(MockWebSocket.instances).toHaveLength(2);
   });
+
+  it('keeps retrying beyond 8 attempts on non-terminal 1006 disconnects at capped 30s + jitter backoff and resyncs caches on wake', async () => {
+    const onHouseholdChanged = vi.fn();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5); // jitter = 250ms
+
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        queryClient,
+        onHouseholdChanged,
+      })
+    );
+    await flushPromises();
+    expect(MockWebSocket.instances).toHaveLength(1);
+
+    // Initial successful connection before laptop sleeps
+    act(() => MockWebSocket.instances[0].triggerOpen());
+    expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+
+    // Expected delays with Math.random() === 0.5 (jitter = 250ms):
+    // 1000, 2000, 4000, 8000, 16000, 30000, 30000, ... (+ 250ms each)
+    const expectedDelays = [1250, 2250, 4250, 8250, 16250, 30250, 30250, 30250, 30250, 30250];
+    for (let i = 0; i < expectedDelays.length; i++) {
+      const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1];
+      const countBefore = MockWebSocket.instances.length;
+      act(() => ws.triggerClose(1006));
+
+      await act(async () => {
+        vi.advanceTimersByTime(expectedDelays[i] - 1);
+      });
+      expect(MockWebSocket.instances).toHaveLength(countBefore);
+
+      await act(async () => {
+        vi.advanceTimersByTime(1);
+      });
+      await flushPromises();
+      expect(MockWebSocket.instances).toHaveLength(countBefore + 1);
+    }
+
+    // More than 8 retries occurred (1 initial + 10 retries = 11 instances)
+    expect(MockWebSocket.instances).toHaveLength(11);
+
+    // Daemon wakes and reconnect succeeds -> caches resync and attempt resets
+    const wokenSocket = MockWebSocket.instances[MockWebSocket.instances.length - 1];
+    act(() => wokenSocket.triggerOpen());
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['appliances'] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['chores'] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['members'] });
+    expect(onHouseholdChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps retrying beyond 8 attempts on transient ticket fetch failures at capped backoff and reconnects when daemon recovers', async () => {
+    const onHouseholdChanged = vi.fn();
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        queryClient,
+        onHouseholdChanged,
+      })
+    );
+    await flushPromises();
+    expect(MockWebSocket.instances).toHaveLength(1);
+
+    // First open establishes hasConnectedOnceRef
+    act(() => MockWebSocket.instances[0].triggerOpen());
+
+    // Simulate daemon sleeping: 10 consecutive transient 503 ticket failures
+    vi.mocked(api.createWsTicket).mockRejectedValue(new ApiError(503, 'Service Unavailable'));
+    act(() => MockWebSocket.instances[0].triggerClose(1006));
+
+    const expectedDelays = [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000, 30000];
+    for (let i = 0; i < expectedDelays.length; i++) {
+      await act(async () => {
+        vi.advanceTimersByTime(expectedDelays[i]);
+      });
+      await flushPromises();
+    }
+
+    // 1 initial success + 10 failed retries
+    expect(api.createWsTicket).toHaveBeenCalledTimes(11);
+    expect(MockWebSocket.instances).toHaveLength(1);
+
+    // Daemon wakes: next retry succeeds and resyncs caches
+    vi.mocked(api.createWsTicket).mockResolvedValueOnce({ ticket: 'ticket-wake', expires_in: 30 });
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    await flushPromises();
+
+    expect(api.createWsTicket).toHaveBeenCalledTimes(12);
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(MockWebSocket.instances[1].url).toContain('ticket=ticket-wake');
+
+    act(() => MockWebSocket.instances[1].triggerOpen());
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['appliances'] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['chores'] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['members'] });
+    expect(onHouseholdChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconnects immediately on visibilitychange when returning to visible', async () => {
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+
+    try {
+      renderHook(() =>
+        useHouseholdWebSocket({
+          householdId: 'h-100',
+          token: 'jwt',
+          queryClient,
+        })
+      );
+      await flushPromises();
+      expect(MockWebSocket.instances).toHaveLength(1);
+
+      act(() => MockWebSocket.instances[0].triggerClose(1006));
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await flushPromises();
+      expect(MockWebSocket.instances).toHaveLength(2);
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete (document as { visibilityState?: string }).visibilityState;
+      }
+    }
+  });
 });

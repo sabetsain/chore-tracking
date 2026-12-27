@@ -13,13 +13,15 @@ Deployment note:
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from app.config import settings
 from app.database import async_session_maker
 from app.events import (
     EventPublisher,
@@ -29,6 +31,13 @@ from app.events import (
 )
 from app.models import Appliance
 from app.schemas import ApplianceOut
+from app.workers.daemon_runtime import (
+    DaemonRuntimeStatus,
+    check_clock_sanity,
+    compute_backoff_seconds,
+    daemon_runtime,
+    detect_wake_gap,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,20 +127,110 @@ async def sweep_expired_timers(
 async def run_timer_sweeper(
     interval_seconds: float = SWEEP_INTERVAL_SECONDS,
     session_factory: Optional[async_sessionmaker[AsyncSession]] = None,
+    *,
+    stop_event: Optional[asyncio.Event] = None,
+    wake_gap_threshold_seconds: Optional[float] = None,
+    max_backward_skew_seconds: Optional[float] = None,
+    wall_clock: Optional[Callable[[], float]] = None,
+    mono_clock: Optional[Callable[[], float]] = None,
+    runtime: Optional[DaemonRuntimeStatus] = None,
 ) -> None:
-    """Periodic background loop started in FastAPI lifespan and cancelled on shutdown."""
-    logger.info("Starting appliance timer sweeper (interval=%ss)", interval_seconds)
+    """Periodic background loop with sleep/wake catch-up, clock guard, and backoff."""
+    wall_fn = wall_clock or time.time
+    mono_fn = mono_clock or time.monotonic
+    status = runtime or daemon_runtime
+    wake_threshold = (
+        settings.WAKE_GAP_THRESHOLD_SECONDS
+        if wake_gap_threshold_seconds is None
+        else wake_gap_threshold_seconds
+    )
+    skew_tolerance = (
+        settings.CLOCK_BACKWARD_SKEW_SECONDS
+        if max_backward_skew_seconds is None
+        else max_backward_skew_seconds
+    )
+    stopper = stop_event or asyncio.Event()
+
+    prev_wall = wall_fn()
+    prev_mono = mono_fn()
+    consecutive_failures = 0
+
+    logger.info(
+        "Starting appliance timer sweeper (interval=%ss wake_threshold=%ss skew_tolerance=%ss)",
+        interval_seconds,
+        wake_threshold,
+        skew_tolerance,
+    )
     try:
-        while True:
+        while not stopper.is_set():
+            curr_wall = wall_fn()
+            curr_mono = mono_fn()
+
+            if not check_clock_sanity(
+                prev_wall,
+                curr_wall,
+                max_backward_skew_seconds=skew_tolerance,
+            ):
+                logger.warning(
+                    "Backward wall-clock jump detected (prev=%.3f curr=%.3f skew=%.3fs); skipping sweep tick safely",
+                    prev_wall,
+                    curr_wall,
+                    prev_wall - curr_wall,
+                )
+                prev_wall = curr_wall
+                prev_mono = curr_mono
+                sleep_seconds = interval_seconds
+            else:
+                if detect_wake_gap(
+                    prev_wall,
+                    curr_wall,
+                    prev_mono,
+                    curr_mono,
+                    threshold_seconds=wake_threshold,
+                ):
+                    wake_dt = datetime.fromtimestamp(curr_wall, tz=timezone.utc)
+                    status.record_wake(now=wake_dt)
+                    logger.info(
+                        "System wake gap detected (wall_delta=%.1fs mono_delta=%.1fs threshold=%.1fs); running immediate catch-up sweep",
+                        curr_wall - prev_wall,
+                        curr_mono - prev_mono,
+                        wake_threshold,
+                    )
+
+                prev_wall = curr_wall
+                prev_mono = curr_mono
+                sweep_dt = datetime.fromtimestamp(curr_wall, tz=timezone.utc)
+
+                try:
+                    count = await sweep_expired_timers(
+                        session_factory=session_factory,
+                        now=sweep_dt,
+                    )
+                    consecutive_failures = 0
+                    status.record_sweep_success(now=sweep_dt)
+                    if count:
+                        logger.info("Timer sweeper alerted %s expired appliance(s)", count)
+                    sleep_seconds = interval_seconds
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    consecutive_failures += 1
+                    err_msg = f"{type(exc).__name__}: {exc}"
+                    status.record_sweep_error(err_msg, db_ok=False)
+                    sleep_seconds = compute_backoff_seconds(consecutive_failures)
+                    logger.exception(
+                        "Appliance timer sweeper iteration failed (failure #%s, backing off %.1fs)",
+                        consecutive_failures,
+                        sleep_seconds,
+                    )
+
             try:
-                count = await sweep_expired_timers(session_factory=session_factory)
-                if count:
-                    logger.info("Timer sweeper alerted %s expired appliance(s)", count)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                logger.exception("Appliance timer sweeper iteration failed")
-            await asyncio.sleep(interval_seconds)
+                await asyncio.wait_for(stopper.wait(), timeout=sleep_seconds)
+                break
+            except asyncio.TimeoutError:
+                continue
     except asyncio.CancelledError:
-        logger.info("Appliance timer sweeper stopped")
+        logger.info("Appliance timer sweeper cancelled")
         raise
+    else:
+        logger.info("Appliance timer sweeper stopped")
