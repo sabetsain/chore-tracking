@@ -1,293 +1,216 @@
 # Household Coordination App — Design System Specification
 
-> **Status**: Living Design System Specification (Rooted in UX & Graphic Design Principles)  
+> **Status**: Canonical Design System Specification (IBM Carbon Design System v11)  
 > **Governing Intent**: [`INTENT.md`](./INTENT.md)  
-> **Philosophy**: Warm Minimalist Functionalism with Playful Geometric Tactility  
-> **Key Influences**: Don Norman & IxDF (Interaction Design & Affordance Psychology), Dieter Rams (Functionalism), Naoto Fukasawa (Instinctive Design), Josef Müller-Brockmann (Swiss Grid & Negative Space), Phillips Print & NotR (Community of Marks & Domestic Motion)  
-> **Target Platform**: Responsive Web & Mobile PWA (iOS / Android / Desktop / Kitchen Kiosk)  
+> **Design System**: [IBM Carbon Design System v11](https://carbondesignsystem.com/) (`@carbon/react`, `@carbon/styles`, `@carbon/icons-react`)  
+> **Themes**: Carbon **Gray 10 (`g10`)** Light Mode · Carbon **Gray 100 (`g100`)** Dark Mode  
+> **Target Platforms**: Mobile-First PWA (iOS / Android), Responsive Desktop Web, Countertop Kitchen Kiosk
 
 ---
 
 ## 1. Core Vision & Design Philosophy
 
-Domestic life is collaborative, physical, and shared. Managing chores, appliance states, and roommate responsibilities should never feel like navigating cold corporate project management software (Jira/Asana), nor should it be burdened with nostalgic, skeuomorphic desk clutter.
+Domestic coordination should feel **instinctive, calm, and structured**—never cluttered with redundant controls, decorative skeuomorphism, or competing visual noise.
 
-This design system establishes a **warm, minimalist functionalist canvas** enriched with **graphic, geometric "stamps and stickers"** that celebrate the community of living together.
+This application adopts **IBM Carbon Design System v11** as its canonical visual and interaction foundation. Carbon's disciplined 2x Grid, strict neutral layering, IBM Plex typography, and standardized interactive primitives (`UI Shell`, `Tile`, `Tag`, `OverflowMenu`, `Toggle`, `Modal`, `ProgressBar`) directly solve the app's two core domestic jobs:
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           THE FIVE CORE PRINCIPLES                          │
-├───────────────────────────────┬─────────────────────────────────────────────┤
-│ Principle                     │ Practical Application in the UI             │
-├───────────────────────────────┼─────────────────────────────────────────────┤
-│ 1. Instinctive Utility        │ "Without a thought" (Naoto Fukasawa). State │
-│                               │ is grasped in <200ms. A roommate in a hurry │
-│                               │ knows immediately if the washer is free.    │
-├───────────────────────────────┼─────────────────────────────────────────────┤
-│ 2. Radical Omission           │ "Omit everything superfluous so the         │
-│                               │ essential is shown to best advantage" (Rams)│
-│                               │ No fake spirals, washi tape, or lined paper.│
-├───────────────────────────────┼─────────────────────────────────────────────┤
-│ 3. Active Negative Space      │ Generous breathing room (UIC Principles).    │
-│                               │ White space is an active design element that│
-│                               │ prevents cognitive overload and eye fatigue.│
-├───────────────────────────────┼─────────────────────────────────────────────┤
-│ 4. Tonal Color Equilibrium    │ Rigorous color wheel harmony (60-30-10).    │
-│                               │ Warm, anti-glare canvas with controlled,    │
-│                               │ toned complementary accents. Never clashing.│
-├───────────────────────────────┼─────────────────────────────────────────────┤
-│ 5. Community of Marks         │ Playful, modular identity (Phillips Print). │
-│                               │ Expressive geometric stickers and tactile   │
-│                               │ stamps bring warmth, agency, and celebration│
-└───────────────────────────────┴─────────────────────────────────────────────┘
-```
+1. **<200ms Glanceability**: A roommate walking past the kitchen knows immediately whether the dishwasher is clean, dirty, or running—and whose chores remain this week.
+2. **Low-Friction Mobile Ergonomics**: Every frequent action (`Start Cycle`, `Mark Done`, `+ Log Duty`, `Claim Chore`) is a single thumb-sized (`48px`) tap, while infrequent management actions (`Edit`, `Swap`, `Reassign…`, `Abort`, `Delete`) live quietly inside a predictable Carbon `OverflowMenu` (`⋮`).
+
+| Principle | Carbon v11 Application |
+| :--- | :--- |
+| **1. Clarity Through Layering** | Use Carbon's strict neutral layer model (`$background` → `$layer-01` → `$layer-02`) with explicit `<Layer>` nesting inside `<Tile>`s instead of decorative borders, shadows, or tilts. |
+| **2. Progressive Disclosure** | One dominant primary action per tile; secondary and destructive actions sit inside Carbon `OverflowMenu` (`⋮`) behind explicit confirmation modals. |
+| **3. Strict Responsive Grid** | Build every screen on Carbon's **2x Grid** (`4 / 8 / 16` columns) with `size="lg"` (`48px`) touch targets for mobile-first ergonomics. |
+| **4. Semantic Status Discipline** | Reserve color exclusively for semantic state (`Tag`, `ProgressBar`, `InlineNotification`, primary/danger `Button`s). Never decorate idle cards with alarm colors. |
+| **5. Quiet Sensory Polish** | Preserve optional **Web Audio** feedback, subtle mobile haptics, and light completion confetti behind Settings `Toggle` controls—never mandatory, never noisy. |
 
 ---
 
-## 2. Spatial Architecture & Layout Principles
+## 2. Themes & Color Token Architecture
 
-### 2.1 The "Quiet Canvas" Rule
-The page acts as a quiet, architectural plane. Visual noise is minimized so that functional status indicators and interactive elements stand out clearly.
+All surfaces, text, borders, and interactive states MUST consume Carbon v11 CSS custom properties (`--cds-*`) driven by Carbon's `<Theme>` provider (`ThemeContext.tsx`), respecting `prefers-color-scheme` on first load and persisting user choice in `localStorage`.
 
-- **No Skeuomorphic Clutter**: Eliminate simulated notebook lines (ruled grids), paper margins, brass spiral bindings, washi tape strips, and paperclip props.
-- **Generous Gutters & Margins**: Use intentional spacing tokens:
-  - **Component Breathing Room**: Minimum `24px` to `32px` vertical separation between major dashboard sections.
-  - **Card Padding**: Generous internal whitespace (`16px` on mobile, `24px` on desktop) ensuring content does not feel pinched against borders.
-- **Scanning Rhythm**: Align primary labels, titles, and actions along strict left-aligned vertical axes (Swiss grid). Avoid centered text blocks except for isolated modal confirmations.
+### 2.1 Official Theme Pairing & Layer Nesting
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          SPATIAL HIERARCHY SCHEMATIC                        │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-  HOUSEHOLD // 42 BEACON                                        [● 3 AT HOME]
-  ───────────────────────────────────────────────────────────────────────────
-  
-  ( 32px Active Negative Space )
-  
-  APPLIANCES (3)                                            [ + ADD APPLIANCE ]
-  ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
-  │ DISHWASHER                      │     │ WASHING MACHINE                 │
-  │                                 │     │                                 │
-  │   [ ▰ C L E A N ▰ ]             │     │   [ ▰ R U N N I N G ▰ ]         │
-  │   Finished 25m ago              │     │   38 min remaining              │
-  │   Emptied by: Sam (☕)          │     │   Started by: Maya (🌿)         │
-  │                                 │     │                                 │
-  │   ┌─────────────────────────┐   │     │   ┌─────────────────────────┐   │
-  │   │   [ MARK AS EMPTY ]     │   │     │   │     [ VIEW CYCLE ]      │   │
-  │   └─────────────────────────┘   │     │   └─────────────────────────┘   │
-  └─────────────────────────────────┘     └─────────────────────────────────┘
-
-  ( 40px Active Negative Space )
-
-  DUTY ROTATION // WEEK 37                                    [ + ADD CHORE ]
-  ───────────────────────────────────────────────────────────────────────────
-  
-  [STICKER: 🧽]  Kitchen Counters         Maya (🌿)     [ TAP TO COMPLETE ]
-  
-  [STICKER: ♻]   Take Out Recycling       Alex (Away)   [ CLAIM POOL ]
-  
-  [STICKER: 🪴]  Water Balcony Plants     Sam (☕)      [ COMPLETED ● ]
-```
-
-### 2.2 Mobile-First Touch Ergonomics
-- **Touch Target Minimums**: Every interactive surface must measure at least `44x44px` with clear visual affordances.
-- **Thumb Zone Optimization**: Primary action triggers (e.g. cycle completion, state change, claim duty) sit within the lower half of viewport cards.
-- **Reading Constraints**: Text line lengths are strictly bounded between `45` and `75` characters to prevent horizontal eye fatigue.
-
----
-
-## 3. Color Harmony & Wheel Theory
-
-The palette avoids optical vibration, chromatic clash, and 50/50 visual competition by adopting the **60-30-10 Dominance Rule** with **toned and tinted complements**.
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                       THE 60 - 30 - 10 COLOR PROPORTIONS                    │
-├─────────────────────────────────────────────────────────────────────────────┤
-│  ██████████████████████████████  60% Canvas Ground (Warm Oatmeal / Linen)   │
-│  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓               30% Structural Neutrals (Charcoal / Stone) │
-│  ▒▒▒▒▒                           10% Tactile Accents (Stamps & Stickers)    │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-### 3.1 Color Palette Values
-
-#### 60% Dominant Canvas Ground (Warm & Anti-Glare)
-Stark digital `#FFFFFF` is deliberately omitted to prevent clinical glare and maintain hospitality:
-- **Light Canvas Ground**: `#F4EFEA` (Warm Oatmeal / Unbleached Linen)
-- **Light Elevated Card Surface**: `#FDFAF6` (Soft Milk / Porcelain)
-- **Dark Canvas Ground ("Night Journal")**: `#141312` (Deep Espresso / Obsidian)
-- **Dark Elevated Card Surface**: `#1F1D1A` (Roasted Walnut / Deep Charcoal)
-
-#### 30% Structural Neutrals
-Crisp, authoritative typography and subtle structural framing:
-- **Primary Ink**: `#1E232B` (Warm Deep Charcoal) / `#F1F5F9` (Dark Mode Ink)
-- **Secondary Graphite**: `#505A69` (Muted Slate Lead) / `#94A3B8` (Dark Mode Muted)
-- **Border / Divider Rule**: `#E3DDD5` (Muted Stone Hairline) / `#2E2A26` (Dark Mode Amber-Stone)
-
-#### 10% Tactile Complementary Accents (Sage Green & Slate Navy Palette)
-All accents are **toned** (mixed with a percentage of neutral slate) rather than raw 100% neon hues to eliminate chromatic vibration. Orange, terracotta, purple, and indigo are deliberately omitted in favor of a calming, focused domestic atmosphere:
-
-| Semantic Role | Accent Color | Tone Values (Hex) | Optical Function |
+| Role | Light Mode: Carbon **Gray 10 (`g10`)** | Dark Mode: Carbon **Gray 100 (`g100`)** | Carbon Token |
 | :--- | :--- | :--- | :--- |
-| **Running State / Primary Action** | **Refined Slate Navy** | Navy: `#28415C`<br>Dark: `#5B8CB9` | Authoritative, calm maritime slate navy; anchors active cycles, "+ Add" actions, and primary triggers without aggressive chromatic glare. |
-| **Clean State / Success** | **Earthy Sage Green** | Sage: `#3E6B52`<br>Dark: `#52B788` | Organic earthy sage; conveys clean status and completion with calm domestic satisfaction. |
-| **Attention / Notice / Claim** | **Warm Sand / Muted Slate** | Stone: `#64748B`<br>Sand: `#D5CEBF` | Understated neutral accents for pool duties and badge indicators. |
-| **Dirty State / Reset** | **Muted Crimson Slate** | Crimson: `#9B3B42`<br>Dark: `#FB7185` | Restrained soft crimson for appliances needing care or destructive actions. |
+| **Page Canvas** | `#f4f4f4` (Gray 10) | `#161616` (Gray 100) | `--cds-background` |
+| **Primary Tile / Card Surface** | `#ffffff` (White) | `#262626` (Gray 90) | `--cds-layer-01` |
+| **Nested / Interactive Surface** | `#f4f4f4` (Gray 10) | `#393939` (Gray 80) | `--cds-layer-02` |
+| **Subtle Divider / Hairline** | `#e0e0e0` (Gray 20) | `#393939` (Gray 80) | `--cds-border-subtle-01` |
+| **Primary Text** | `#161616` (Gray 100) | `#f4f4f4` (Gray 10) | `--cds-text-primary` |
+| **Secondary Text** | `#525252` (Gray 70) | `#c6c6c6` (Gray 30) | `--cds-text-secondary` |
+| **Interactive Primary** | `#0f62fe` (Blue 60) | `#0f62fe` (Blue 60) | `--cds-button-primary` |
+| **Focus Ring** | `2px solid #0f62fe` | `2px solid #ffffff` | `--cds-focus` |
 
-### 3.2 Rules for Preventing Color Clashing
-1. **No Orange, Ochre, Purple, or Vibrant Indigo**: Maintain visual peace through slate navy, sage green, and warm stone neutrals.
-2. **One Accent Dominates per Card**: Each card or module features exactly one dominant semantic accent. If an appliance is *Running*, slate navy is the hero; supporting labels remain graphite or stone.
-3. **No Pure Black (`#000000`) or Pure White (`#FFFFFF`)**: Use nuanced, warm-undertone darks (`#1E232B` / `#111418`) and milks (`#FDFAF6`).
+- **Portal Theme Inheritance**: `document.documentElement` MUST carry Carbon's active theme zone class (`.cds--g10` / `.cds--g100` from `@carbon/styles/scss/zone`) or explicit `:root[data-carbon-theme]` SCSS theme mixins so portaled `<Modal>`, `<OverflowMenu>`, and `<Tooltip>` overlays inherit `g10` / `g100` tokens reliably.
+- **Explicit `<Layer>` Inside `<Tile>`**: In Carbon v11, `<Tile>` sits on `layer-01` and does **not** automatically increment layer context. Any interactive surface nested inside a `<Tile>` (such as Onboarding `<TextInput>`/`<PasswordInput>`, Settings `<CodeSnippet>`, or nested sub-panels) MUST be wrapped in Carbon `<Layer>` so it steps cleanly to `layer-02` (`#f4f4f4` in `g10` / `#393939` in `g100`) with full visual contrast.
 
----
+### 2.2 Semantic Status Mapping (Carbon `Tag` & Support Tokens)
 
-## 4. The Component Metaphor: Stamps & Stickers
+Status indicators are **read-only outputs** rendered with Carbon `<Tag>` using **Sentence case** labels (never styled to look like clickable buttons, and never decorating idle cards with alarm red):
 
-The user interface balances rigorous layout order with two distinct, playful tactile primitives: **Status Stamps** and **Identity Stickers**.
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                      STAMPS VS. STICKERS SPECIFICATION                      │
-├──────────────────────────────────┬──────────────────────────────────────────┤
-│ Object Primitive                 │ Visual Attributes & Interaction Model    │
-├──────────────────────────────────┼──────────────────────────────────────────┤
-│ 1. THE STATUS STAMP              │ • Crisp, single-color inked impression   │
-│    (Functional, Mechanical Seal) │   directly on the card (no solid pill).  │
-│                                  │ • Monospaced or bold geometric type.     │
-│   ┌──────────────────────────┐   │ • Crisp dashed or double border (1.5px). │
-│   │ ▰▰▰  C L E A N  ▰▰▰      │   │ • Subtle organic rotational tilt (±1.5°).│
-│   └──────────────────────────┘   │ • Communicates state cycle changes with  │
-│                                  │   a momentary scale pulse animation.     │
-├──────────────────────────────────┼──────────────────────────────────────────┤
-│ 2. THE IDENTITY STICKER          │ • Simple, human-crafted geometric shapes │
-│    (Playful, Modular, Community) │   with fluid organic contours.           │
-│                                  │ • Placed at natural subtle angles (±2°). │
-│    ╭──────────────╮              │ • Simple colors, unencumbered by detail. │
-│    │  (•‿•) MAYA  │              │ • Curated domestic glyphs & avatars:     │
-│    ╰──────────────╯              │   [☕ Mug, 🌿 Plant, 🐱 Cat, ☀️ Sun, etc.]  │
-│    ╭──────────────╮              │ • Roommates choose their sticker avatar  │
-│    │  [🧽 Sinks]  │              │   to mark claimed chores and audit logs. │
-│    ╰──────────────╯              │ • Die-cut silhouette with subtle shadow. │
-└──────────────────────────────────┴──────────────────────────────────────────┘
-```
+| Domain State | Display Label | Carbon `Tag` Type | Visual Meaning |
+| :--- | :--- | :--- | :--- |
+| **Appliance: `empty`** | `Empty` | `cool-gray` | Idle / available for loading |
+| **Appliance: `dirty`** | `Dirty` | `warm-gray` | Loaded / waiting to start (calm idle, never alarm red) |
+| **Appliance: `running`** | `Running` | `blue` | Active cycle in progress |
+| **Appliance: `running` (timer elapsed)** | `Cycle complete` | `magenta` | Timer finished; awaiting human confirmation (paired with `<InlineNotification kind="warning" lowContrast hideCloseButton />` and `<ProgressBar status="error" />`) |
+| **Appliance: `needs_attention`** | `Ready to empty` | `teal` | Cycle done; ready to unload |
+| **Appliance: `clean`** | `Clean` | `green` | Clean and ready |
+| **Chore: Completed** | `Completed` | `green` | Completed this week |
+| **Chore: Continuous Duty** | `Continuous duty` | `cyan` | Ongoing tally duty |
+| **Chore: Away Member (Pool)** | `<Name> (Away)` | `purple` | Claimable while roommate is away |
+| **Chore: Unassigned (Pool)** | `Unassigned` | `cool-gray` | Claimable open duty |
+| **Role: Admin** | `Admin` | `blue` (size `sm`) | Household administrator |
 
 ---
 
-## 5. Interaction Design, Affordances & Button Psychology
-*(Rooted in Don Norman's "Design of Everyday Things" & IxDF Human-Centered Interaction)*
+## 3. Typography (IBM Plex)
 
-Intuitive software does not force users to ponder whether an element is clickable. It creates an unmistakable sensory conversation between the user's intent and the system's reaction.
+All typography uses Carbon's official **IBM Plex** typefaces (`IBM Plex Sans` for UI copy and headings, `IBM Plex Mono` for invite codes, timers, and tabular counts) via Carbon's type scale tokens:
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                       THE INTERACTION FEEDBACK LOOP                         │
-└─────────────────────────────────────────────────────────────────────────────┘
+| UI Role | Carbon Type Token | Size / Weight | Usage |
+| :--- | :--- | :--- | :--- |
+| **Page Heading** | `heading-04` | `28px` / `400` | View titles (`Appliances`, `Chores`, `Settings`) |
+| **Section Heading** | `heading-03` | `20px` / `400` | Subsections (`My Duties`, `Up for Grabs`, `Household Members`) |
+| **Tile / Card Title** | `heading-compact-02` | `16px` / `600` | Appliance names, chore titles, settings group headers |
+| **Body Copy** | `body-compact-01` / `body-01` | `14px` / `400` | Descriptions, metadata, modal copy |
+| **Helper & Meta Labels** | `label-01` / `helper-text-01` | `12px` / `400` | Form labels, relative timestamps, point counts (`1 pt` / `2 pts`) |
+| **Codes & Live Timers** | `code-01` / `IBM Plex Mono` | `12px–14px` / `600` | Invite codes (`RMWSRX`), countdown timers (`28:14`), numeric tallies |
 
-  USER INTENTION                  AFFORDANCE & SIGNIFIER             EXECUTION (TAP)
-  ──────────────                  ──────────────────────             ───────────────
-  "Washer finished;          ➔   Solid, elevated button        ➔   Depression (-1px),
-   need to unload it."            labeled "Mark Emptied"             Web Audio snap (80ms),
-                                  with thumb-reach span              light haptic pulse
-                                                                            │
-                                                                            ▼
-  EVALUATION & REWARD             INSTANT FEEDBACK (50ms)            TRANSITION (180ms)
-  ───────────────────             ───────────────────────            ──────────────────
-  Appliance returns to       ▲   Loading spinner on icon,      ▲   Old stamp slides out;
-  [EMPTY] stamp; button           disables double-taps to            new stamp pulses in;
-  anticipates "Start Cycle"       prevent race conditions            audit log updates
-```
-
-### 5.1 Signifiers vs. Affordances: Output Stamps vs. Input Buttons
-A cardinal sin in UX is creating visual ambiguity between **state displays** and **action triggers**:
-- **Status Stamps are OUTPUTS**: They display where the system *is*. They use a dashed/double border with a transparent interior, directly stamped onto the paper card. They do **not** look like buttons.
-- **Action Triggers are INPUTS**: They trigger where the system *goes*. They possess solid background fills, raised contact shadows (`shadow-[0_2px_0_rgba(30,35,43,0.12)]`), uppercase sans typography, and prominent tap boundaries.
-
-### 5.2 The 4 States of Every Button
-Every interactive button must visibly report its state to eliminate user hesitation:
-1. **Resting (Default)**: Full contrast, clear affordance, high-visibility label with an active verb.
-2. **Hover / Focus**: Micro-lift (`translate-y-[-1px]`), intensified contact shadow, clear focus ring for keyboard navigation (`ring-2 ring-accent-slate`).
-3. **Active / Pressed**: Immediate tactile depression (`translate-y-[1px]`, zero shadow) simulating a physical microswitch.
-4. **Disabled / Loading**: `pointer-events: none`, `opacity: 0.65`, with a clean spinner replacing or accompanying the icon to prevent duplicate rapid-fire taps.
-
-### 5.3 Fitts's Law & Touch Ergonomics
-- **Full-Width Bottom Rails**: On appliance and chore cards, the primary action button spans the full width of the card's lower boundary (`w-full`, `min-h-[46px]`), positioning the tap target within effortless mobile thumb sweep range.
-- **Hierarchy of Actions**:
-  - **Primary Action**: Solid filled button using the semantic accent (e.g. Refined Slate Navy `#28415C` for active cycles and primary actions, Earthy Sage Green `#3E6B52` for completions).
-  - **Secondary Action**: Outlined stone button (`border border-border-stone text-ink-primary hover:bg-canvas-bg`) for history views, duty swaps, or details.
-  - **Destructive Action**: Muted Crimson outline with a confirmation modal barrier to avoid irreversible domestic errors.
-- **Clear Physical Verbs**: Buttons never use vague labels ("Submit", "OK", "Action"). They employ real-world domestic verbs: *"Start Cycle"*, *"Mark Clean"*, *"Mark Emptied"*, *"Claim Duty"*, *"Complete Chore"*.
+- **Tabular Numerals**: All countdowns, elapsed times, and point badges MUST apply `font-variant-numeric: tabular-nums` to prevent horizontal jitter during live ticks.
+- **Zero Legacy Fonts**: `Plus Jakarta Sans`, `Space Grotesk`, `JetBrains Mono`, `Fraunces`, and `Caveat` are retired (including removing Google Fonts `<link>` tags from `frontend/index.html`).
 
 ---
 
-## 6. Sensory & Audio Feedback Principles
+## 4. Responsive Layout & Mobile-First Ergonomics
 
-To enrich the sense of physical accomplishment without becoming annoying:
-- **Scope**: Reserved exclusively for primary accomplishments (completing a chore, changing an appliance cycle, claiming an up-for-grabs duty).
-- **Implementation**: Synthesized dynamically on-the-fly via the browser **Web Audio API** (zero external assets to download, zero latency).
-- **Acoustic Character**: A short (~80ms), organic wood-block click or paper snap. No synthetic chimes or beeps.
-- **Controls**: A quick-toggle mute icon in the header and household settings.
-- **Haptics**: On mobile devices supporting the Vibration API, trigger a light haptic tick (`15ms`) on primary completions.
+### 4.1 Carbon 2x Responsive Grid
 
----
+Every page uses Carbon `<Grid>` and `<Column>` across official breakpoints to maintain Carbon's outer margins and gutters, with clean full-width CSS Grid tile tracks inside `<Column sm={4} md={8} lg={16}>` so 3-up desktop grids align flush with headers (avoiding 16-column `lg={5}` 1-column orphan gaps):
 
-## 7. Typography & Information Hierarchy
+| Breakpoint | Min Width | Outer Carbon Grid | Appliance Tile Track | Chore Tile Track |
+| :--- | :--- | :--- | :--- | :--- |
+| **`sm` (Mobile)** | `320px` | 4 cols (`sm={4}`) | `1fr` (1 column, `gap: 1rem`) | `1fr` (1 column, `gap: 1rem`) |
+| **`md` (Tablet)** | `672px` | 8 cols (`md={8}`) | `repeat(2, minmax(0, 1fr))` | `repeat(2, minmax(0, 1fr))` |
+| **`lg` (Desktop)** | `1056px` | 16 cols (`lg={16}`) | `repeat(3, minmax(0, 1fr))` | `repeat(2, minmax(0, 1fr))` |
 
-Typography serves as the primary navigation and structure of the app:
+### 4.2 Touch Ergonomics & Mobile-Friendly Carbon Variants
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          TYPOGRAPHIC HIERARCHY                              │
-├─────────────────┬──────────────────────┬─────────────┬──────────────────────┤
-│ Level           │ Font Family          │ Weight/Size │ Intended Use         │
-├─────────────────┼──────────────────────┼─────────────┼──────────────────────┤
-│ Primary Headings│ Plus Jakarta Sans /  │ Bold (700)  │ Household name, page │
-│                 │ Space Grotesk        │ 24px - 28px │ section titles       │
-├─────────────────┼──────────────────────┼─────────────┼──────────────────────┤
-│ Section Labels  │ Plus Jakarta Sans    │ Med (500)   │ Appliance names,     │
-│                 │                      │ 16px - 18px │ chore titles         │
-├─────────────────┼──────────────────────┼─────────────┼──────────────────────┤
-│ Body & Notes    │ Plus Jakarta Sans    │ Reg (400)   │ Descriptions, member │
-│                 │                      │ 14px - 15px │ status, swap notes   │
-├─────────────────┼──────────────────────┼─────────────┼──────────────────────┤
-│ Stamps & Codes  │ JetBrains Mono /     │ Bold (700)  │ State stamps, cycle  │
-│                 │ Space Mono           │ 11px - 13px │ timers, invite codes │
-└─────────────────┴──────────────────────┴─────────────┴──────────────────────┘
-```
+Carbon defaults to `size="md"` (`40px`), which is slightly below mobile `44px` touch-target minimums. To make Carbon feel native and effortless on phones and kitchen tablets:
 
-- **Numbers & Counters**: Always render durations, dates, and scores with **tabular figures** (`font-variant-numeric: tabular-nums`) to prevent horizontal jitter when values update in real time.
-- **Case Sensitivity**: Headings use natural Title Case; stamps and status codes use uppercase with generous letter-spacing (`tracking-wider` / `+0.08em`).
-- **Complete Retirement**: Fully retire `Fraunces` serif and `Caveat` handwriting script to achieve a modern, contemporary, high-legibility interface.
+- **Primary Controls (`size="lg"` = `48px`)**: All primary card CTAs (`<Button>`), form inputs (`<TextInput>`, `<PasswordInput>`, `<Select>`), and `<OverflowMenu>` triggers use `size="lg"` (`48px`) or `min-height: 44px` padded hit targets.
+- **Full-Width Button Helper**: Carbon `<Button>` does not expose a `fullWidth` prop; primary card buttons use a shared CSS utility (`width: 100%; max-width: 100%`).
+- **Full-Bleed Mobile Modals**: Form modals (`Add/Edit Appliance`, `Add/Edit Chore`, `Cycle Duration`) MUST pass `hasScrollingContent` to Carbon `<Modal>` so the body scrolls cleanly with a **sticky footer** on `sm` and `800px`-tall viewports; read-only modals (`Appliance History`) use `passiveModal`.
+- **No Horizontal Overflow**: Zero elements may overflow the viewport at `320px–390px` widths.
 
 ---
 
-## 8. Migration & Implementation Instructions
+## 5. Application Shell & Navigation
 
-When modernizing existing components in `frontend/src`:
+### 5.1 Desktop (`>= 672px`): Carbon UI Shell (`48px` Header)
+- Built with `@carbon/react` `<Header>`, `<HeaderName>`, `<HeaderNavigation>`, `<HeaderMenuItem>`, `<HeaderGlobalBar>`, and `<HeaderPanel>`.
+- Uses Carbon's canonical dark UI Shell header bar (`#161616`, matching `manifest.json` `theme_color`) across both `g10` and `g100` modes.
+- **Left**: `HeaderName` displays the Household Name (e.g., `42 Beacon`).
+- **Center/Left**: `HeaderNavigation` provides direct 1-click links for **Appliances**, **Chores**, and **Settings**.
+- **Right (`HeaderGlobalBar`)**: Compact `48×48px` `<HeaderGlobalAction>` icon buttons for:
+  1. **Audio Mute Toggle** (`VolumeUp` / `VolumeMute`) — desktop quick-toggle (also available in Settings)
+  2. **Theme Toggle** (`Asleep` / `Light`)
+  3. **Account / Household Panel** (`UserAvatar`) opening a Carbon `<HeaderPanel>` (with explicit `aria-label`, Escape key, and click-outside dismissal) displaying Nickname, Admin/Away `Tag`s, Kiosk active indicator (when Wake Lock is enabled), quick-copy **Invite Code** (`<CodeSnippet type="inline">`), and quick `Away Mode` `<Toggle>`.
 
-### 8.1 Elements to Deprecate & Remove
-- Remove `.notebook-ruled-surface` and horizontal `24px` gradient rules.
-- Remove `.notebook-margin-guide` red left-margin line.
-- Remove `SpiralSpine.tsx` brass ring bindings.
-- Remove `WashiTape.tsx` tape strips across headers and modals.
-- Remove `PaperclipFastener.tsx` faux metallic clips.
-- Replace cursive `Caveat` rubber stamp fonts with crisp, geometric uppercase type.
+### 5.2 Mobile (`< 672px`): Slim `48px` Header + Fixed Bottom Tab Bar
+- **Top `Header` (`48px`)**: Shows Household Name on the left and compact `HeaderGlobalAction` icons (Theme Toggle + Account/Invite Panel) on the right—omitting the redundant Audio button (available in Settings) and reducing mobile top chrome from ~200px to `48px`.
+- **Fixed Bottom Navigation Bar**: Because `@carbon/react` does not ship a mobile bottom bar, render a semantic `<nav aria-label="Primary navigation">` pinned to the bottom on `< 672px`:
+  - **Surfaces & Tokens**: `background: var(--cds-layer-01)`, `border-top: 1px solid var(--cds-border-subtle-01)`, active top bar in `var(--cds-interactive)`.
+  - **Touch & Safe-Area**: Three `<button type="button" aria-current={active ? 'page' : undefined}>` items (`Appliances`, `Chores`, `Settings`) with `min-height: 56px`, `@carbon/icons-react` 20px icons + `label-01` text, `padding-bottom: env(safe-area-inset-bottom)` on `<nav>`, and `:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }`.
+  - **Layering (`z-index`)**: `z-index: 5000` (strictly below Carbon `OverflowMenu` `6000`, `Header` `8000`, and `Modal` `9000`).
+  - Main content adds matching bottom padding (`padding-bottom: calc(72px + env(safe-area-inset-bottom))`) on `sm` viewports so cards never hide behind the bar.
 
-### 8.2 Elements to Adopt & Standardize
-- Adopt the **Sage Green & Slate Navy palette** in `index.css` via custom CSS variables:
-  - `--canvas-bg: #F5F3EF` (Seamless Warm Linen)
-  - `--canvas-card: #FDFAF6` (Soft Milk / Porcelain)
-  - `--ink-primary: #1E232B` (Warm Charcoal)
-  - `--border-stone: #E2DDD5` (Muted Stone Hairline)
-  - `--accent-slate: #28415C` (Slate Navy for primary actions and running cycles)
-  - `--accent-sage: #3E6B52` (Sage Green for clean states and completions)
-  - `--accent-crimson: #9B3B42` (Muted Crimson for dirty and reset states)
-  - (Aliases `--accent-terracotta` and `--accent-indigo` point to Slate Navy; `--accent-ochre` points to Sage Green).
-- Adopt the **Seamless Unified Canvas**:
-  - Eliminate outer sheet borders (`border-x`, `border-b`) and desk gutter drop-off shading on the sides of the viewport.
-  - Structure the top navigation inside an integrated, floating header card with natural tactile segmented tabs.
-- Implement a zero-dependency Web Audio synthesizer utility (`soundEffects.ts`) for the 80ms wood-block/paper snap.
-- Introduce a standardized `StatusStamp` component for appliance & duty state badges with subtle rotation and crisp dashed/double borders.
-- Introduce an `IdentitySticker` component for roommate avatars, duty tags, and reward badges with fluid organic contours and natural rotational angles.
-- Implement the **4-state button system** in `ApplianceCard`, `ChoreDutyView`, and modals with full-width thumb ergonomics, physical depression on tap, and clear domestic action verbs.
+---
+
+## 6. Screen & Component Specifications
+
+### 6.1 Appliances View
+- **Page Header**: Concise Carbon header row with title (`Appliances`) and a single primary `+ Add Appliance` button (`size="lg"`).
+- **Appliance `Tile` Anatomy**:
+  1. **Header Row**: Domestic icon (`@carbon/icons-react` glyphs such as `Cafe`, `Windy`, `RainDrop`, `Flash`, `Cube`, `Clean`, plus minimal 20px Carbon-stroke SVGs for Washer/Dishwasher where absent from `@carbon/icons-react`), Appliance Name (`heading-compact-02`, omit duplicate type subtitle when it matches the name), and a right-aligned **`OverflowMenu` (`⋮`, `size="lg"`, `flipped`)** containing:
+     - `Edit appliance`
+     - `View history`
+     - `Abort / Reset cycle` *(rendered **only** when `current_state !== state_step_1`; triggers a Carbon `danger` confirmation `Modal`)*
+     - `Delete appliance` *(`isDelete hasDivider`; triggers a Carbon `danger` confirmation `Modal` lifted to `ApplianceDashboard`, calling `DELETE /api/v1/appliances/{id}`)*
+  2. **Status Row**: Carbon `<Tag>` for current state (Sentence case per §2.2) + single accurate UTC-normalized elapsed timestamp (`Updated just now` / `4m ago`).
+  3. **Active Timer Block** *(only when `running` with timer)*: Carbon `<ProgressBar>` + **one** clean tabular countdown (`28m 14s remaining`), or `<ProgressBar status="error" />` + `<InlineNotification kind="warning" lowContrast hideCloseButton />` (`Cycle complete — confirm when unloaded`) when elapsed.
+  4. **Attribution Line**: Crisp `Updated by Maya` when a roommate triggered the state; **omit** `by System/Sensor` on idle default cards.
+  5. **Primary Action**: One single full-width `size="lg"` Carbon `<Button>` at the bottom (`Start Cycle`, `Confirm & Mark Ready`, `Mark Emptied`). No secondary red link beneath it.
+- **Loading, Error & Empty States**:
+  - **Loading**: 3 Carbon `<Tile>` skeletons (`<SkeletonText heading />` + `<SkeletonPlaceholder />`) in the same 3-up/2-up/1-up grid.
+  - **Error**: `<InlineNotification kind="error" lowContrast />` with a `Retry` action button.
+  - **Empty**: Calm Carbon `<Tile>` ("No appliances tracked yet") with a `+ Add Appliance` CTA.
+- **Add/Edit Appliance Preset Prefill**: Clicking a preset (e.g., `Dishwasher Loop`, `Espresso Maker`) automatically prefills the appliance `Name` field if it is empty or still equals a previously clicked preset's default name.
+
+### 6.2 Chores & Rotation View
+- **Compact Toolbar**: Replace the heavy 4-button card with a single Carbon page-header action bar:
+  - Primary CTA: `+ Add Chore`
+  - Secondary rotation controls: `Start Rotation` / `Pause Rotation` and `Re-shuffle` *(requires Carbon confirmation `<Modal>`)*—removing duplicate `Set Away` (accessible from Header panel & Settings) and deduplicating paused-rotation notices into a single Carbon `<InlineNotification kind="info" lowContrast hideCloseButton />`.
+- **Chore `Tile` Anatomy**:
+  1. **Header Row**: Chore title (`heading-compact-02`, using `--cds-text-secondary` when completed), Effort `<Tag>` (`1 pt` / `2 pts` with correct singular/plural grammar), status `<Tag>` (`Completed` `green`, `Continuous duty` `cyan`, or Pool `Away`/`Unassigned`), and a right-aligned **`OverflowMenu` (`⋮`, `size="lg"`, `flipped`)** containing:
+     - `Swap` *(when pending & assigned)*
+     - `Reassign…` *(opens a compact Carbon `<Modal>` listing only other `active` members; omitted/disabled if no other active member exists)*
+     - `Release to pool` *(when rotation is paused and pending)*
+     - `Edit chore`
+     - `Delete chore` *(`isDelete hasDivider`; triggers a Carbon `danger` confirmation `<Modal>` lifted to `ChoreDutyView`)*
+  2. **Weekly Chore (`single_weekly`) Primary Action**:
+     - Unambiguously **one** full-width `size="lg"` bottom `<Button>` (no conflicting separate checkbox): `Mark Done` (`kind="primary"`) when pending; `Undo` (`kind="tertiary"`) alongside the `green` `Completed` `<Tag>` when completed.
+  3. **Continuous Duty (`continuous_duty`) Tally & 1-Tap Logging**:
+     - **No completion checkbox**.
+     - Crisp geometric SVG/CSS tally clusters (4 vertical strokes + 5th diagonal crossbar in `--cds-text-primary`, zero `roughjs`) + tabular count label (`1 instance` / `3 instances`).
+     - Single `48px` footer flex row: **`+ Log Duty`** (`flex: 1`, `kind="primary"`, `size="lg"`) that **immediately logs an instance in 1 tap** (confirmed by a subtle low-contrast `<ToastNotification>`), paired with **`Log with note`** (`kind="ghost"`, `size="lg"`) opening the note modal. Labels are identical on both "My Duties" and roommate tiles.
+  4. **Up for Grabs Pool & Empty States**:
+     - Distinguish between *"No chores created yet"* (with `+ Add Chore` CTA) when 0 chores exist vs. *"All chores are assigned"* when chores exist.
+     - Single full-width `size="lg"` `Claim Chore` primary button per pool tile.
+  5. **Loading & Error States**: Carbon `<Tile>` skeletons during initial fetch and `<InlineNotification kind="error" lowContrast />` with `Retry` on failure.
+
+### 6.3 Settings View
+- Organized into clean Carbon `<Tile>` sections on a single readable column (`max-width: 720px` centered on desktop), wrapping nested interactive inputs/snippets in `<Layer>`:
+  1. **Household Info**: Household name, Invite Code rendered with Carbon `<CodeSnippet type="inline">` inside `<Layer>`, and Admin `Regenerate code` button (with confirmation `<Modal>`).
+  2. **Household Members**: Clean member rows with Nickname, Role/Away `<Tag>`s, and Admin `Remove` danger ghost button (with danger confirmation `<Modal>`).
+  3. **My Profile & Presence**: Nickname + Carbon `<Toggle>` for **Away Mode** (proper horizontal gap and mobile stacking—zero text collision).
+  4. **App Preferences**: Official Carbon `<Toggle>` switches for **Dark Mode (`g100`)**, **Audio & Haptic Feedback**, **Countertop Kiosk Mode (Wake Lock)** (with active status badge when held), and **Push Notifications**.
+  5. **Session**: Full-width secondary/danger-tertiary `Log Out` button.
+
+### 6.4 Onboarding View (Join / Create / Log In)
+- Centered Carbon `<Tile>` (`max-width: 440px`) on `$background` with a top-right `<Button hasIconOnly kind="ghost" size="lg" iconDescription="Toggle dark mode" />` theme switcher (never a bare `HeaderGlobalAction` outside `<Header>`).
+- Carbon `<Tabs>` (`<TabList contained>`: `Join House`, `Create House`, `Log In`) with `<Layer>`-wrapped `size="lg"` `<TextInput>` and `<PasswordInput>` fields.
+- **Copy & Validation Clarity**:
+  - Placeholder: `6-character code (e.g. ABC123)` (never `"6-letter"`).
+  - On `Log In`, **Invite Code** is always **required** (clean and safe on shared kitchen kiosks) with clear Carbon `helperText`.
+  - Surface API errors via Carbon `<InlineNotification kind="error" lowContrast />` with human-friendly fallback copy for 5xx responses.
+
+### 6.5 Modals & Notifications
+- All modals use official `@carbon/react` `<Modal>` (`hasScrollingContent` for forms, `passiveModal` for read-only history, `danger` for destructive confirmations), with delete confirmations lifted to page containers (`ApplianceDashboard`, `ChoreDutyView`) so WebSocket updates cannot unmount a modal mid-request.
+- Transient feedback uses Carbon `<ToastNotification lowContrast />` stacked in the bottom-right on desktop (`>= 672px`) and at `top: 56px; left: 16px; right: 16px;` on mobile (cleanly below the `48px` `<Header>` and clear of the bottom tab bar).
+
+---
+
+## 7. Sensory Feedback (Optional & Subtle)
+
+- **Web Audio (`audioService.ts`)**: Keep the zero-dependency Web Audio micro-click (~80ms) for primary domestic completions (`Start Cycle`, `Mark Clean`, `Mark Done`, `+ Log Duty`, `Claim Chore`), gated by `AudioContext` and the Settings `<Toggle>`.
+- **Micro-Haptics**: Keep subtle `navigator.vibrate` pulses on primary completions on supported mobile browsers.
+- **Celebration**: Keep subtle `canvas-confetti` burst on weekly chore completion (respecting `prefers-reduced-motion` and Settings).
+
+---
+
+## 8. Migration & Deprecation Checklist
+
+### 8.1 Deprecate & Remove
+- Remove `roughjs`, `framer-motion`, `lucide-react`, and Tailwind CSS packages/configs (`tailwindcss`, `postcss`, `autoprefixer`, `tailwind-merge`, `tailwind.config.js`, `postcss.config.js`) once all views are migrated.
+- Remove legacy stationery components: `frontend/src/components/stationery/{PaperCard,NotebookTab,StatusStamp,IdentitySticker,ScribbleCheckbox}.tsx`.
+- Remove custom warm-oatmeal/porcelain CSS tokens (`--canvas-bg`, `--canvas-card`, `--accent-slate`, `--accent-sage`, `--accent-crimson`, `--border-stone`), global dashed `:focus-visible` rule, and superseded `components/ui/{Modal,Button,ConfirmDialog,ErrorBanner,FormField,Toast}.tsx` wrappers once replaced by `@carbon/react` equivalents.
+
+### 8.2 Adopt & Standardize
+- Install `@carbon/react`, `@carbon/styles`, `@carbon/icons-react`, and `sass`; configure `frontend/src/styles/carbon.scss` with Carbon theme zones (`.cds--g10` / `.cds--g100`) and IBM Plex Sans/Mono.
+- Wrap the application root in Carbon `<Theme theme={isDark ? 'g100' : 'g10'}>` and sync the matching `.cds--g10` / `.cds--g100` class on `document.documentElement`.
+- Clean up `frontend/index.html` (remove legacy Google Fonts `<link>` tags for `Plus Jakarta Sans` / `JetBrains Mono` and set `<meta name="theme-color" content="#161616" />`).
+- Update `frontend/public/manifest.json` (`theme_color: "#161616"`, `background_color: "#f4f4f4"`) and `INTENT.md` (§5, §8, §9) to align with Carbon `g10`/`g100`.
