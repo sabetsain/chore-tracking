@@ -32,6 +32,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Prevent iOS Safari auto-zoom on form focus (< 16px inputs trigger zoom) */
+@media (max-width: 671px) {
+  .cds--text-input,
+  .cds--password-input,
+  .cds--text-area,
+  .cds--select-input,
+  .cds--number input[type='number'] {
+    font-size: 1rem;
+  }
+}
+
 /* Flush CSS Grid tile tracks inside Carbon <Column sm={4} md={8} lg={16}> */
 .chores-tile-grid--appliances,
 .chores-tile-grid--chores {

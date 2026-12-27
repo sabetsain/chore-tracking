@@ -104,6 +104,7 @@ export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
             size="lg"
             renderIcon={isDark ? Light : Asleep}
             iconDescription="Toggle dark mode"
+            aria-label="Toggle dark mode"
             tooltipPosition="left"
             onClick={toggleTheme}
           />
@@ -147,7 +148,7 @@ export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
                 <TextInput
                   id="onboarding-household-name"
                   labelText="Household Name"
-                  placeholder="House or apartment name (e.g. Maple Grove)"
+                  placeholder="e.g. Maple Grove"
                   size="lg"
                   required
                   value={householdName}

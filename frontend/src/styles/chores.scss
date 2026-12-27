@@ -56,8 +56,15 @@
 .chores-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
   gap: 0.5rem;
+}
+
+@media (max-width: 671px) {
+  .chores-toolbar__actions > .cds--btn {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
 }
 
 /* Section headers */
@@ -172,13 +179,14 @@
 
 .chores-tile__continuous-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: 0.5rem;
   min-height: 48px;
 }
 
 .chores-tile__continuous-primary {
-  flex: 1 1 auto;
+  flex: 1 1 9rem;
   min-width: 0;
   max-width: 100%;
 }
