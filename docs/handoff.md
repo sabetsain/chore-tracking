@@ -42,37 +42,38 @@ The full 9-iteration architectural hardening refactor planned in [`docs/iterativ
 - **Backend (`backend/app/`)**: Python 3.12, FastAPI, async SQLAlchemy 2 (`lazy="raise"` across all models), PostgreSQL 16 (port `5433` in hybrid dev), Alembic migrations (`0001`–`0004`), single-worker (`--workers 1`) in-memory WebSockets (`websocket.py` with single-use ticket auth), Web Push (`push_service.py`), and background timer sweeper (`workers/timer_sweeper.py`).
   - Shared primitives: `exceptions.py` (`DomainError`), `events.py` (`UnitOfWork`, `EventPublisher`, `dispatch_push_isolated`).
   - Domain services: `services/chores/{rotation,queries,service}.py`, `services/appliance_service.py`, `services/household_service.py`, `services/push_service.py`.
-- **Frontend (`frontend/src/`)**: React, TypeScript, Vite, Tailwind CSS, TanStack Query, Framer Motion, PWA (`public/sw.js`, `manifest.json`, real Slate Navy PNG icons).
-  - Contexts & hooks: `AuthContext`, `AudioContext` (`audioService.ts`), `ThemeContext`, `ToastProvider`, `useChores`, `useAppliances` (+ `useApplianceHistory`), `useMembers`, `useHouseholdWebSocket`, `useWakeLock`, `useCopyToClipboard`.
-  - Shared primitives: `components/ui/{Modal,Button,ConfirmDialog,ErrorBanner,FormField,Toast}.tsx`.
+- **Frontend (`frontend/src/`)**: React 19, TypeScript, Vite 6, **IBM Carbon Design System v11** (`@carbon/react`, `@carbon/styles`, `@carbon/icons-react`, `sass`, IBM Plex Sans/Mono, `g10` light / `g100` dark), TanStack Query, PWA (`public/sw.js`, `manifest.json`, `#161616` / `#f4f4f4`).
+  - Contexts & hooks: `AuthContext`, `AudioContext` (`audioService.ts`), `ThemeContext` (Carbon `<Theme>` + root `.cds--g10`/`.cds--g100` portal zones), `ToastProvider` (Carbon `<ToastNotification lowContrast />`), `useChores`, `useAppliances` (+ `deleteAppliance` & `useApplianceHistory`), `useMembers`, `useHouseholdWebSocket` (+ `APPLIANCE_DELETED`), `useWakeLock`, `useCopyToClipboard`.
+  - Components: Carbon `48px` dark UI Shell `<Header>` + `<HeaderPanel>` + semantic mobile bottom 3-tab `<nav>`, Carbon `Onboarding`, `ApplianceDashboard`/`ApplianceCard`/modals (with lifted danger modals & `ApplianceIcon`), `ChoreDutyView`/`ChoreCard`/`UpForGrabsPool`/modals (+ `ChoreReassignModal` & geometric SVG `TallyCounter`), `SettingsView`, `PWAInstallPrompt`.
 - **Dev & Test Commands**:
+  - Container daemon (Podman/Docker): `./scripts/daemon.sh start|status|logs|restart|stop|install|backup|tailscale-enable`
   - Hybrid dev stack: `./scripts/dev.sh` (DB container + Alembic migrate + FastAPI `:8000` + Vite `:5173`)
-  - Backend tests (SQLite w/ `PRAGMA foreign_keys=ON`): `backend/.venv/bin/pytest backend/tests -v`
+  - Backend tests (SQLite w/ `PRAGMA foreign_keys=ON`): `backend/.venv/bin/pytest backend/tests -v` (**209/209 passing**)
   - Recommended PostgreSQL 16 verification (when Postgres is running): `DATABASE_URL=postgresql+asyncpg://chores:chores_secret@localhost:5433/chores_db backend/.venv/bin/alembic -c backend/alembic.ini upgrade head`
-  - Frontend tests: `npm --prefix frontend test -- --run`
-  - Frontend build & typecheck: `npm --prefix frontend run build`
+  - Frontend tests: `npm --prefix frontend test -- --run` (**35/35 files, 185/185 passing**)
+  - Frontend build & typecheck: `npm --prefix frontend run build` (0 errors, 0 Sass warnings)
 
 ---
 
-## 3. Recently Completed OpenSpec Change
+## 3. Completed OpenSpec Changes (Ready to Archive)
 
-- **Container Daemon & Tailscale Self-Hosting** (`openspec/changes/container-daemon-tailscale-hosting/`, commit `4cf6ebb` + `c80eda6`):
-  - Implemented `DaemonRuntimeStatus` + wake/clock/backoff helpers (`backend/app/workers/daemon_runtime.py`), `/healthz` + `/readyz`, cooperative `SIGTERM` shutdown with `ws_manager.close_all(1001)`, sleep/wake gap detection in `timer_sweeper.py`, persistent capped-backoff WS reconnect, right-sized DB pool + concurrent timeout-bounded `ws_manager.broadcast()`, hardened non-root Dockerfiles + Nginx config, `compose.daemon.yaml` / `compose.podman.yaml`, `scripts/daemon.sh`, and automated ≥ 8-instance concurrency tests (`backend/tests/test_concurrency.py`). *(Ready to archive via `/openspec-archive-change` whenever desired.)*
+- **Container Daemon & Tailscale Self-Hosting** (`openspec/changes/container-daemon-tailscale-hosting/`, commits `4cf6ebb`, `c80eda6`, `4871fca`):
+  - Implemented `DaemonRuntimeStatus` + wake/clock/backoff helpers (`backend/app/workers/daemon_runtime.py`), `/healthz` + `/readyz`, cooperative `SIGTERM` shutdown with `ws_manager.close_all(1001)`, sleep/wake gap detection in `timer_sweeper.py`, persistent capped-backoff WS reconnect, right-sized DB pool + concurrent timeout-bounded `ws_manager.broadcast()`, hardened non-root Dockerfiles + Nginx config, `compose.daemon.yaml` / `compose.podman.yaml`, `scripts/daemon.sh`, and automated ≥ 8-instance concurrency tests (`backend/tests/test_concurrency.py`).
+  - Hardened Podman compatibility (`4871fca`): switched backend healthcheck to `CMD-SHELL` (avoiding Podman argument splitting) and made `scripts/daemon.sh` `--no-build` empty-array expansion Bash 3.2-safe on macOS.
+  - **Local Daemon Active**: Running on Podman (`chores-daemon-db`, `chores-daemon-backend`, `chores-daemon-frontend` healthy on `http://127.0.0.1:3000`, alongside `job-agent` on `:8080`) with macOS LaunchAgent `com.sabetsain.chore-tracking` installed.
+
+- **Carbon v11 Design System Overhaul** (`openspec/changes/carbon-design-system-overhaul/`, commit `7661cdb`):
+  - **Backend**: Added `DELETE /api/v1/appliances/{appliance_id}` (`204 No Content`, `passive_deletes=True` cascade on `Appliance.state_logs`, `APPLIANCE_DELETED` WS event) and shared `UtcDatetime` ISO 8601 UTC serializer across all `*Out` schemas.
+  - **Frontend**: Migrated 100% of views and modals to official `@carbon/react`, `@carbon/styles`, and `@carbon/icons-react` (`g10` light / `g100` dark with root `.cds--g10`/`.cds--g100` portal zones and `<Layer>` nesting), `48px` canonical dark `<Header>` (`.cds--g100`) + semantic mobile bottom 3-tab `<nav>`, `parseUtcDate()` UTC normalization, flush CSS Grid tile tracks, calm Sentence-case `<Tag>`s, `<OverflowMenu>` progressive disclosure with lifted danger `<Modal>`s, single-CTA `single_weekly` chores, 1-tap `continuous_duty` logging (`+ Log Duty` + `Log with note`) with geometric SVG `TallyCounter`, `ChoreReassignModal`, Carbon `<Toggle>` Settings, and `<ToastNotification lowContrast />`.
+  - **Cleanup & Docs**: Uninstalled `roughjs`, `framer-motion`, `lucide-react`, Tailwind CSS/PostCSS/Autoprefixer/tailwind-merge; deleted legacy `stationery/` (except `TallyCounter`), superseded `ui/` wrappers, and Tailwind configs; aligned `INTENT.md`, `index.html`, `manifest.json`, and `README.md`.
+  - **Full Verification**: **209/209** backend pytest, **185/185** frontend Vitest (35 suites), clean `tsc && vite build`, and **43/43** live full-stack Playwright browser E2E checks across desktop (`1280×800`) and mobile (`390×844`) in both `g10` and `g100` themes (0 console/page/HTTP errors).
 
 ---
 
-## 4. Active OpenSpec Change — Ready for Implementation
+## 4. Next Steps
 
-- **Change**: [`openspec/changes/carbon-design-system-overhaul/`](../openspec/changes/carbon-design-system-overhaul/) (`proposal.md`, `design.md`, `tasks.md`, and 6 delta specs under `specs/`)
-- **Design System Spec**: [`DESIGN.md`](../DESIGN.md) — **overhauled for IBM Carbon Design System v11** (`@carbon/react`, `@carbon/styles`, `@carbon/icons-react`, `g10` light / `g100` dark, IBM Plex Sans/Mono, 2x Responsive Grid, Carbon UI Shell + semantic mobile bottom 3-tab bar, progressive-disclosure `OverflowMenu`, `size="lg"` `48px` touch targets, optional Web Audio & confetti).
-- **Status**: **All 4 planning artifacts complete, reviewed by parallel Technical & Design reviewers, updated, and validated (`openspec validate carbon-design-system-overhaul` passes with zero errors). Ready for `/openspec-apply-change`.**
-- **Live Audit & Review Highlights Captured in Spec**:
-  - **Backend fixes (Iteration 1)**: Add `DELETE /api/v1/appliances/{appliance_id}` (`204 No Content`, `passive_deletes=True` cascade on `Appliance.state_logs`, `APPLIANCE_DELETED` WS event) and shared `UtcDatetime` serializer across all `*Out` schemas to eliminate the 1-hour UTC-vs-local timer/elapsed offset bug.
-  - **Carbon v11 Foundation (Iteration 1)**: Install `@carbon/react`, `@carbon/styles`, `@carbon/icons-react`, `sass`; emit root `.cds--g10`/`.cds--g100` zone classes for portaled overlays; require `<Layer>` nesting inside `<Tile>`s; disable Tailwind Preflight + global `:focus-visible` during migration; set `test: { css: false }` in `vite.config.ts` and add `ResizeObserver`/`scrollIntoView` shims; add `parseUtcDate()` (with SQLite space separator and `NaN` guards) in `frontend/src/utils/time.ts`.
-  - **App Shell & Onboarding (Iteration 2)**: `48px` canonical dark Carbon `<Header>` + `<HeaderPanel>` + semantic mobile bottom `<nav aria-label="Primary navigation">` (`z-index: 5000`, `min-height: 56px`, `aria-current="page"`, safe-area padding) fixing `390px` tab overflow; Carbon Onboarding with always-required Invite Code on `Log In` and `6-character code` placeholder.
-  - **Appliances & Chores Overhaul (Iterations 3–4)**: Flush 3-up/2-up/1-up CSS Grid tracks inside `<Column sm={4} md={8} lg={16}>`; calm Sentence-case `<Tag>`s (`Dirty` = `warm-gray`, `Ready to empty` = `teal`); lifted delete/reset confirmation `<Modal danger>`; unambiguous `single_weekly` `Mark Done`/`Undo` CTA; 1-tap `continuous_duty` `+ Log Duty` + `Log with note` single `48px` row with crisp geometric tally marks (zero `roughjs`); `Re-shuffle` confirmation, `1 pt` pluralization, preset name prefill, loading skeletons, and accurate empty states.
-  - **Settings & Cleanup (Iteration 5)**: Carbon `<Toggle>` switches & `<Layer>`-wrapped `<CodeSnippet type="inline">`, mobile toasts at `top: 56px`, remove `roughjs`, `framer-motion`, `lucide-react`, Tailwind packages/configs, legacy `stationery/`/`ui/` wrappers, and `index.html` Google Fonts; align `INTENT.md` (§5, §8, §9) and `manifest.json`.
-- **Next Session Entry Point**: Start directly with `openspec instructions apply --change "carbon-design-system-overhaul" --json` (or `/openspec-apply-change`) and work through Iterations 1–5 via TDD.
+- Archive completed OpenSpec changes (`container-daemon-tailscale-hosting` and `carbon-design-system-overhaul`) via `/openspec-bulk-archive-change` whenever ready.
+- Optional mobile remote access: enable Tailscale Serve (`./scripts/daemon.sh tailscale-enable`, or `tailscale serve --bg --https=8443 http://127.0.0.1:3000` if port `443` is already used by `job-agent`) and set `CORS_ORIGIN_REGEX` in `.env`.
 
 ---
 

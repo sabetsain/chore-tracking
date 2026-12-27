@@ -2,28 +2,83 @@
 
 A self-hosted, mobile-first Progressive Web App (PWA) designed for trusted shared households and roommates to coordinate chores fairly, track shared appliance status, and stay in sync in real time without friction.
 
-> **Canonical Docs**: [`INTENT.md`](./INTENT.md) (Product & Engineering North Star) · [`DESIGN.md`](./DESIGN.md) (Warm Minimalist Design System) · [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) (Current Hardening Plan) · [`ROADMAP.md`](./ROADMAP.md) (Non-Binding Future Explorations)
+> **Canonical Docs**: [`INTENT.md`](./INTENT.md) (Product & Engineering North Star) · [`DESIGN.md`](./DESIGN.md) (IBM Carbon Design System v11) · [`docs/handoff.md`](./docs/handoff.md) (Session Handoff & Architecture Snapshot) · [`ROADMAP.md`](./ROADMAP.md) (Non-Binding Future Explorations)
 
 ---
 
-## ✨ Features
+## ✨ What's New & Core Features
 
+- **🎨 IBM Carbon Design System v11 UI Overhaul**:
+  - Built on official `@carbon/react`, `@carbon/styles`, and `@carbon/icons-react` with **Gray 10 (`g10`)** light mode and **Gray 100 (`g100`)** dark mode, IBM Plex Sans/Mono typography, and Carbon 2x Responsive Grid.
+  - **Mobile-First Chrome**: Canonical `48px` dark Carbon UI Shell `<Header>` with slide-over Account panel on desktop, plus a fixed 3-tab mobile bottom navigation bar (`Appliances`, `Chores`, `Settings`) with `48px` touch targets and zero `390px` overflow.
+  - **Decluttered Tiles & Progressive Disclosure**: Single primary CTA per card, `OverflowMenu` (`⋮`) for secondary/destructive actions with confirmation modals, crisp geometric SVG tally marks, and optional Web Audio/haptics/confetti behind Settings `<Toggle>` switches.
 - **⚡ Zero-Friction Onboarding & Auth**:
-  - Instant household creation with 6-character alphanumeric invite codes (`e.g., A8K2M9`).
-  - Roommates join with a friendly nickname and optional 4-digit PIN. No email verification or passwords required.
-  - Quick PIN login & session restoration via JWT tokens stored in localStorage.
-- **🔄 Equitable Chore Rotation & Tracking**:
-  - **Effort-Balanced Weekly Rotation**: Partitions active chores into effort-weighted buckets (LPT algorithm) and rotates them among active roommates each week (anchored to Sunday).
-  - **Hybrid Completion**: Single weekly chores (1-tap reversible check-off with actor credit) & continuous duty chores (multiple timestamped event logs with notes per week).
-  - **"Up for Grabs" Pool & Flexible Overrides**: Unassigned chores or chores from roommates marked as "Away" are pooled for anyone to claim/unclaim, alongside 1-to-1 chore swaps and transient weekly reassignments.
+  - Instant household creation with 6-character alphanumeric invite codes (e.g., `ABC123`).
+  - Roommates join with a friendly nickname and optional 4-digit PIN (Invite Code + Nickname + PIN on Log In). No email verification or passwords required.
+- **🔄 Equitable Chore Rotation & 1-Tap Duty Logging**:
+  - **Effort-Balanced Weekly Rotation**: Partitions active chores into effort-weighted buckets (LPT algorithm) and rotates them among active roommates each week (anchored to Sunday), with confirmation before re-shuffling.
+  - **Unambiguous Completion**: Single weekly chores use one full-width `Mark Done` / `Undo` CTA; continuous duty chores feature 1-tap `+ Log Duty` with toast feedback plus `Log with note`.
+  - **"Up for Grabs" Pool & Flexible Overrides**: Unassigned chores or chores from roommates marked as "Away" are pooled for anyone to claim/unclaim, alongside 1-to-1 chore swaps and active-member reassignments.
 - **🧺 Custom Linear-Cycle Appliance Tracking**:
-  - Seeded presets (Washer, Dryer, Dishwasher) plus custom household appliances configured as deterministic 2–5 step linear cycles from canonical states (`empty`, `dirty`, `running`, `needs_attention`, `clean`).
-  - **Mandatory Run Timers & Human Confirmation**: Timed cycles alert the household when finished and require explicit human confirmation before advancing to the next state, with cycle abort/reset safeguards and a full state audit trail.
+  - Seeded presets (Washer, Dryer, Dishwasher) plus custom household appliances configured as deterministic 2–5 step linear cycles (`empty`, `dirty`, `running`, `needs_attention`, `clean`), full CRUD including safe appliance deletion (`DELETE /api/v1/appliances/{id}`), and UTC-normalized countdown timers/elapsed labels.
+  - **Mandatory Run Timers & Human Confirmation**: Timed cycles alert the household when finished and require explicit human confirmation before advancing, with mid-cycle abort/reset confirmation and a full state audit trail.
 - **📡 Real-Time Live Sync & Web Push Notifications**:
-  - FastAPI WebSocket manager broadcasts state changes, chore updates, and member status updates across all connected clients in real time.
-  - Standards-compliant Web Push (VAPID) notifications sent when appliances need attention or chores are assigned.
-- **📱 Warm Minimalist Mobile-First PWA**:
-  - Installable to iOS/Android home screen with service worker support, app icon badging, countertop wake-lock mode, and touch-optimized Warm Minimalist UI ([`DESIGN.md`](./DESIGN.md)).
+  - Single-use ticket-authenticated WebSockets broadcast state changes (`APPLIANCE_STATE_CHANGED`, `APPLIANCE_DELETED`, `CHORE_UPDATED`, `MEMBER_STATUS_CHANGED`, `INVITE_CODE_REGENERATED`) in real time with automatic reconnect resync.
+  - Standards-compliant Web Push (VAPID) notifications when appliances finish or chores are assigned, plus installable iOS/Android PWA support and countertop kiosk wake-lock mode.
+
+---
+
+## ⚡ Quick Start: Run the Daemon & Connect from Mobile
+
+### 1. Run the Local Daemon (Runs Whenever Your Laptop Is Awake)
+
+Requires **Podman** (preferred, auto-detected) or **Docker** with Compose v2.
+
+```bash
+# 1. Create .env from template and set a strong JWT_SECRET
+cp .env.example .env
+openssl rand -hex 32   # Paste into JWT_SECRET= in .env (and set ENVIRONMENT=production)
+
+# 2. Build & start the 3-container daemon stack (db, backend, frontend)
+./scripts/daemon.sh start
+
+# 3. (Optional) Enable OS auto-start on login (macOS LaunchAgent / Linux systemd --user)
+./scripts/daemon.sh install
+
+# 4. Verify health
+./scripts/daemon.sh status
+```
+
+- Open **`http://127.0.0.1:3000`** on your laptop.
+- **Running alongside other local daemons?** The stack binds only to `127.0.0.1:${APP_PORT:-3000}` with dedicated container names (`chores-daemon-db`, `chores-daemon-backend`, `chores-daemon-frontend`) and networks. If another daemon already uses port `3000`, set `APP_PORT=3001` (and update `CORS_ORIGINS`) in `.env` before starting.
+
+### 2. Connect from Your Phone (Mobile / PWA via Tailscale)
+
+Using **Tailscale Serve** gives your phone automatic HTTPS (`https://<laptop>.<tailnet>.ts.net`), which is required for installing as a full-screen iOS/Android PWA, WebSockets (`wss://`), and Web Push notifications — without opening router ports.
+
+1. **Install Tailscale** on your laptop and on your phone, signed into the same tailnet.
+2. **Expose the daemon over Tailscale HTTPS**:
+   - If this is the only service using Tailscale Serve port `443`:
+     ```bash
+     ./scripts/daemon.sh tailscale-enable
+     ```
+   - If **another daemon** (e.g. another self-hosted app on your laptop) already uses HTTPS port `443` on Tailscale Serve, map Chores to a separate HTTPS port such as `8443`:
+     ```bash
+     tailscale serve --bg --https=8443 http://127.0.0.1:3000
+     tailscale serve status
+     ```
+3. **Allow your Tailscale origin in `.env`** and restart the backend:
+   ```env
+   CORS_ORIGIN_REGEX=^https://[a-zA-Z0-9-]+\.[a-zA-Z0-9-]+\.ts\.net(:[0-9]+)?$
+   ```
+   ```bash
+   ./scripts/daemon.sh restart backend
+   ```
+4. **Open & Install on Mobile**:
+   - Visit the `https://<your-laptop>.<your-tailnet>.ts.net` (or `:8443`) URL printed by `tailscale serve status`.
+   - **iOS (Safari)**: Tap **Share → Add to Home Screen** (enables full-screen PWA & Web Push).
+   - **Android (Chrome)**: Tap **Install App** (or menu **⋮ → Add to Home screen**).
+   - Create your household on one device, copy the 6-character **Invite Code** from **Settings** (or the Account menu), and share it with roommates to join.
 
 ---
 
@@ -319,22 +374,27 @@ DATABASE_URL=postgresql+asyncpg://chores:chores_secret@localhost:5433/chores_db
 | `POST` | `/api/v1/appliances` | Register custom appliance with 2–5 linear cycle steps |
 | `GET` | `/api/v1/appliances/{id}` | Retrieve a single appliance |
 | `PUT` | `/api/v1/appliances/{id}` | Update appliance metadata, timer settings, or cycle steps |
+| `DELETE` | `/api/v1/appliances/{id}` | Delete appliance and cascade-delete state logs (`204 No Content`) |
 | `POST` | `/api/v1/appliances/{id}/state` | Advance appliance to next linear cycle state (with timer duration when entering `running`) |
 | `POST` | `/api/v1/appliances/{id}/reset` | Abort/reset an active cycle back to `state_step_1` |
 | `GET` | `/api/v1/appliances/{id}/history` | Retrieve full state change audit log |
 
-### Web Push & WebSockets
+### Web Push, Health & WebSockets
 | Protocol / Method | Endpoint | Description |
 |---|---|---|
-| `WS` | `/api/v1/ws/{household_id}?token={jwt}` | Real-time WebSocket connection for live event streaming |
+| `POST` | `/api/v1/ws/ticket` | Issue single-use 30s WebSocket auth ticket |
+| `WS` | `/api/v1/ws/{household_id}?ticket={ticket}` | Real-time WebSocket connection for live event streaming |
+| `GET` | `/healthz` / `/readyz` | Liveness and readiness probes (DB + timer sweeper status) |
 | `GET` | `/api/v1/push/vapid-public-key` | Retrieve server's public VAPID key |
 | `POST` | `/api/v1/push/subscribe` | Register browser push subscription |
 | `DELETE` | `/api/v1/push/unsubscribe` | Remove browser push subscription |
 
 #### Real-Time WebSocket Events
 - `APPLIANCE_STATE_CHANGED`: Broadcast when an appliance state transitions or resets.
+- `APPLIANCE_DELETED`: Broadcast when an appliance is deleted.
 - `CHORE_UPDATED`: Broadcast on chore creation, completion, log, claim, unclaim, reassignment, rotation, or swap.
 - `MEMBER_STATUS_CHANGED`: Broadcast when a roommate toggles active/away status.
+- `INVITE_CODE_REGENERATED`: Broadcast when an admin rotates the household invite code.
 
 ---
 
@@ -343,9 +403,12 @@ DATABASE_URL=postgresql+asyncpg://chores:chores_secret@localhost:5433/chores_db
 Both backend and frontend are built strictly following Test-Driven Development (TDD):
 
 ```bash
-# Backend pytest suite (97 tests covering models, CRUD, auth, rotations, push, websockets, & E2E simulation)
+# Backend pytest suite (209 tests covering models, CRUD, auth, rotations, UTC schemas, push, websockets, & concurrency)
 backend/.venv/bin/pytest backend/tests -v
 
-# Frontend Vitest suite (47 tests covering UI components, PWA install prompt, WebSocket hook, & push subscriptions)
+# Frontend Vitest suite (185 tests across 35 suites covering Carbon v11 UI, hooks, modals, & utilities)
 npm --prefix frontend test -- --run
+
+# Frontend TypeScript check & production build
+npm --prefix frontend run build
 ```
