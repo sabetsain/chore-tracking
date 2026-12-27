@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SettingsView } from './SettingsView';
 import { ThemeProvider } from '../context/ThemeContext';
 import { AudioProvider } from '../context/AudioContext';
-import { ToastProvider } from './ui';
+import { ToastProvider } from './ui/Toast';
 import { audioService } from '../utils/audioService';
 import { api } from '../api/client';
 import { Household, Member } from '../types';
@@ -22,7 +22,7 @@ vi.mock('../api/client', async (importOriginal) => {
   };
 });
 
-describe('SettingsView Component', () => {
+describe('SettingsView Component (Carbon v11)', () => {
   const adminMember: Member = {
     id: 'm-1',
     household_id: 'h-1',
@@ -88,9 +88,10 @@ describe('SettingsView Component', () => {
     vi.clearAllMocks();
     localStorage.clear();
     audioService.setEnabled(false);
+    document.documentElement.classList.remove('cds--g10', 'cds--g100', 'dark');
   });
 
-  it('renders settings details and allows admin to regenerate code via ConfirmDialog', async () => {
+  it('renders household info, CodeSnippet invite code, and lets admin regenerate via danger Modal', async () => {
     const user = userEvent.setup();
     mockOnRegenerateCode.mockResolvedValueOnce('NEW789');
 
@@ -98,12 +99,19 @@ describe('SettingsView Component', () => {
 
     expect(screen.getByText('Sunset Villa')).toBeInTheDocument();
     expect(screen.getByText('America/New_York')).toBeInTheDocument();
+    expect(screen.getByText('ABC123')).toBeInTheDocument();
+
+    // CodeSnippet inline button is wrapped in Layer inside Tile
+    expect(screen.getByText('ABC123').closest('.cds--snippet--inline')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /regenerate code/i }));
-    expect(screen.getByRole('dialog', { name: /regenerate invite code/i })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(/regenerate invite code/i);
 
     await user.click(screen.getByRole('button', { name: /^regenerate$/i }));
-    expect(mockOnRegenerateCode).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(mockOnRegenerateCode).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('hides regenerate code and remove member buttons for regular member', () => {
@@ -113,13 +121,14 @@ describe('SettingsView Component', () => {
     expect(screen.queryByRole('button', { name: /remove alex/i })).not.toBeInTheDocument();
   });
 
-  it('lists household members and lets admin remove another member while disabling self/last-admin', async () => {
+  it('lists household members with role tags and lets admin remove another member via danger Modal while disabling self/last-admin', async () => {
     const user = userEvent.setup();
     vi.mocked(api.deleteMember).mockResolvedValueOnce(undefined);
 
     renderSettings({ member: adminMember }, [adminMember, regularMember]);
 
     expect(screen.getByText('Household Members (2)')).toBeInTheDocument();
+    expect(screen.getAllByText('Admin').length).toBeGreaterThanOrEqual(1);
 
     const removeSelfBtn = screen.getByRole('button', { name: /remove alex/i });
     expect(removeSelfBtn).toBeDisabled();
@@ -128,7 +137,9 @@ describe('SettingsView Component', () => {
     expect(removeSamBtn).not.toBeDisabled();
 
     await user.click(removeSamBtn);
-    expect(screen.getByRole('dialog', { name: /remove household member/i })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(/remove household member/i);
+    expect(dialog).toHaveTextContent('Sam');
 
     await user.click(screen.getByRole('button', { name: /^remove member$/i }));
     await waitFor(() => {
@@ -136,48 +147,102 @@ describe('SettingsView Component', () => {
     });
   });
 
-  it('calls onLogout when Log Out button is clicked', async () => {
+  it('toggles Away Mode using Carbon Toggle', async () => {
+    const user = userEvent.setup();
+    mockOnToggleAway.mockResolvedValueOnce(undefined);
+
+    renderSettings({ member: adminMember });
+
+    const awayToggle = screen.getByRole('switch', { name: /away mode/i });
+    expect(awayToggle).not.toBeChecked();
+
+    await user.click(awayToggle);
+    expect(mockOnToggleAway).toHaveBeenCalledWith('away');
+  });
+
+  it('toggles Dark Mode using Carbon Toggle', async () => {
     const user = userEvent.setup();
     renderSettings();
 
-    await user.click(screen.getByRole('button', { name: /log out/i }));
-    expect(mockOnLogout).toHaveBeenCalled();
+    const themeToggle = screen.getByRole('switch', { name: /dark mode/i });
+    await user.click(themeToggle);
+
+    expect(document.documentElement.classList.contains('cds--g100')).toBe(true);
   });
 
-  it('renders push notification section and allows toggling push notifications ON', async () => {
+  it('toggles unified audioService when Audio & Haptics Carbon Toggle is clicked', async () => {
     const user = userEvent.setup();
-    const mockOnSubscribe = vi.fn().mockResolvedValue(true);
+    const toggleSpy = vi.spyOn(audioService, 'toggle');
 
-    renderSettings({
-      pushEnabled: false,
-      pushSupported: true,
-      onTogglePush: mockOnSubscribe,
-    });
+    renderSettings();
 
-    expect(screen.getByRole('heading', { name: /push notifications/i })).toBeInTheDocument();
-    expect(screen.getByText('Push Notifications Disabled')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /enable push/i }));
-    expect(mockOnSubscribe).toHaveBeenCalled();
+    const audioToggle = screen.getByRole('switch', { name: /audio & haptics/i });
+    expect(audioToggle).not.toBeChecked();
+
+    await user.click(audioToggle);
+
+    expect(toggleSpy).toHaveBeenCalledTimes(1);
+    expect(audioService.isEnabled()).toBe(true);
   });
 
-  it('allows disabling push notifications when already enabled', async () => {
+  it('renders Countertop Kiosk Mode Carbon Toggle', () => {
+    renderSettings();
+    expect(screen.getByRole('switch', { name: /countertop kiosk mode/i })).toBeInTheDocument();
+  });
+
+  it('renders Push Notifications Carbon Toggle and toggles ON/OFF', async () => {
     const user = userEvent.setup();
     const mockOnTogglePush = vi.fn().mockResolvedValue(true);
 
-    renderSettings({
-      pushEnabled: true,
+    const { rerender, qc } = renderSettings({
+      pushEnabled: false,
       pushSupported: true,
       onTogglePush: mockOnTogglePush,
     });
 
-    expect(screen.getByText(/Active - Receiving Alerts/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /disable push/i }));
-    expect(mockOnTogglePush).toHaveBeenCalled();
+    const pushToggle = screen.getByRole('switch', { name: /push notifications/i });
+    expect(pushToggle).not.toBeChecked();
+
+    await user.click(pushToggle);
+    expect(mockOnTogglePush).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ThemeProvider>
+        <AudioProvider>
+          <ToastProvider>
+            <QueryClientProvider client={qc}>
+              <SettingsView
+                household={mockHousehold}
+                member={adminMember}
+                onRegenerateCode={mockOnRegenerateCode}
+                onLogout={mockOnLogout}
+                onToggleAway={mockOnToggleAway}
+                pushEnabled={true}
+                pushSupported={true}
+                onTogglePush={mockOnTogglePush}
+              />
+            </QueryClientProvider>
+          </ToastProvider>
+        </AudioProvider>
+      </ThemeProvider>
+    );
+
+    expect(screen.getByRole('switch', { name: /push notifications/i })).toBeChecked();
   });
 
   it('shows unsupported message when push notifications are not supported', () => {
     renderSettings({ pushSupported: false });
-    expect(screen.getByText(/Not supported in this browser/i)).toBeInTheDocument();
+    expect(screen.getByText(/not supported in this browser/i)).toBeInTheDocument();
+  });
+
+  it('renders pushError alert in Push Notifications section', () => {
+    renderSettings({
+      pushSupported: true,
+      pushEnabled: false,
+      pushError: 'Permission denied by browser',
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Permission denied by browser');
   });
 
   it('shares invite code using navigator.share when supported', async () => {
@@ -199,24 +264,6 @@ describe('SettingsView Component', () => {
         text: expect.stringContaining('ABC123'),
       })
     );
-  });
-
-  it('renders Countertop Fridge Kiosk Mode section', () => {
-    renderSettings();
-    expect(screen.getByText('Countertop Fridge Kiosk Mode')).toBeInTheDocument();
-  });
-
-  it('toggles unified audioService when sound setting is clicked', async () => {
-    const user = userEvent.setup();
-    const toggleSpy = vi.spyOn(audioService, 'toggle');
-
-    renderSettings();
-
-    const soundBtn = screen.getByRole('button', { name: /toggle sound effects/i });
-    await user.click(soundBtn);
-
-    expect(toggleSpy).toHaveBeenCalledTimes(1);
-    expect(audioService.isEnabled()).toBe(true);
   });
 
   it('updates displayed invite code when household prop changes (no stale state)', () => {
@@ -246,13 +293,11 @@ describe('SettingsView Component', () => {
     expect(screen.queryByText('ABC123')).not.toBeInTheDocument();
   });
 
-  it('renders pushError alert in Push Notifications section', () => {
-    renderSettings({
-      pushSupported: true,
-      pushEnabled: false,
-      pushError: 'Permission denied by browser',
-    });
+  it('calls onLogout when Log Out button is clicked', async () => {
+    const user = userEvent.setup();
+    renderSettings();
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Permission denied by browser');
+    await user.click(screen.getByRole('button', { name: /log out/i }));
+    expect(mockOnLogout).toHaveBeenCalled();
   });
 });

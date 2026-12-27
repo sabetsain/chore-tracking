@@ -37,7 +37,7 @@ describe('ChoreLogModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('surfaces inline ErrorBanner and stays open when submission rejects', async () => {
+  it('surfaces inline error notification and stays open when submission rejects', async () => {
     const user = userEvent.setup();
     onSubmitLog.mockRejectedValueOnce(new Error('Duty already completed'));
     const assignment = makeAssignment({ id: 'asg-trash' });
@@ -54,7 +54,7 @@ describe('ChoreLogModal', () => {
     await user.click(screen.getByRole('button', { name: /submit log/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('Duty already completed');
+      expect(screen.getByText('Duty already completed')).toBeInTheDocument();
     });
     expect(onClose).not.toHaveBeenCalled();
   });

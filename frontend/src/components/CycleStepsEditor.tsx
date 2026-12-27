@@ -1,6 +1,17 @@
-import { Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
+import {
+  Button,
+  InlineNotification,
+  Select,
+  SelectItem,
+} from '@carbon/react';
+import { Add, ArrowDown, ArrowUp, TrashCan } from '@carbon/icons-react';
 import { ApplianceState } from '../types';
-import { CANONICAL_STATES, StepItem, makeStepItem } from '../utils/appliancePresets';
+import {
+  CANONICAL_CYCLE_STATES,
+  StepItem,
+  makeStepItem,
+} from './ApplianceIcon';
+import '../styles/appliances.scss';
 
 export interface CycleStepsEditorProps {
   steps: StepItem[];
@@ -19,7 +30,7 @@ export function CycleStepsEditor({ steps, onChange }: CycleStepsEditorProps) {
   const handleAddStep = () => {
     if (steps.length >= 5) return;
     const usedStates = steps.map((s) => s.state);
-    const candidate = CANONICAL_STATES.find((s) => !usedStates.includes(s.id))?.id;
+    const candidate = CANONICAL_CYCLE_STATES.find((s) => !usedStates.includes(s.id))?.id;
     if (!candidate) return;
     onChange([...steps, makeStepItem(candidate)]);
   };
@@ -40,80 +51,81 @@ export function CycleStepsEditor({ steps, onChange }: CycleStepsEditorProps) {
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <label className="block text-xs font-semibold text-ink-navy dark:text-slate-200 font-sans">
-          Cycle Progression ({steps.length} Steps)
-        </label>
+    <div className="chores-cycle-steps">
+      <div className="chores-cycle-steps__header">
+        <span className="chores-field-label" style={{ marginBottom: 0 }}>
+          Cycle progression ({steps.length} steps)
+        </span>
         {steps.length < 5 && (
-          <button
-            type="button"
+          <Button
+            kind="ghost"
+            size="sm"
+            renderIcon={Add}
             onClick={handleAddStep}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-accent-slate dark:text-slate-300 hover:underline"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Step</span>
-          </button>
+            Add step
+          </Button>
         )}
       </div>
-      <p className="text-[11px] text-ink-muted dark:text-slate-400 font-sans">
+
+      <p className="chores-cycle-steps__hint">
         The cycle progresses linearly through these steps and loops back to Step 1.
       </p>
 
-      <div className="space-y-2 bg-stone-50/70 dark:bg-slate-800/40 p-3 rounded-lg border border-stone-200 dark:border-slate-700">
+      <div className="chores-cycle-steps__list">
         {steps.map((step, idx) => (
-          <div
-            key={step.id}
-            className="flex items-center gap-2 bg-canvas-card dark:bg-[#1A2234] p-2 rounded-md border border-stone-200 dark:border-slate-700 shadow-paper-sm"
-          >
-            <span className="w-6 h-6 rounded-full bg-stone-200 dark:bg-slate-700 text-accent-slate dark:text-slate-200 font-mono text-xs font-bold flex items-center justify-center shrink-0">
+          <div key={step.id} className="chores-cycle-step-row">
+            <span className="chores-cycle-step-row__index chores-tabular" aria-hidden="true">
               {idx + 1}
             </span>
 
-            <select
-              value={step.state}
-              onChange={(e) => handleStepChange(idx, e.target.value as ApplianceState)}
-              aria-label={`Cycle Step ${idx + 1}`}
-              className="flex-1 px-2.5 py-1.5 bg-canvas-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 rounded text-xs font-sans font-medium text-ink-navy dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-accent-slate"
-            >
-              {CANONICAL_STATES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label} — {s.description}
-                </option>
-              ))}
-            </select>
+            <div className="chores-cycle-step-row__select">
+              <Select
+                id={`cycle-step-${step.id}`}
+                labelText={`Cycle Step ${idx + 1}`}
+                hideLabel
+                size="md"
+                value={step.state}
+                onChange={(e) => handleStepChange(idx, e.target.value as ApplianceState)}
+              >
+                {CANONICAL_CYCLE_STATES.map((s) => (
+                  <SelectItem
+                    key={s.id}
+                    value={s.id}
+                    text={`${s.label} — ${s.description}`}
+                  />
+                ))}
+              </Select>
+            </div>
 
-            <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
+            <div className="chores-cycle-step-row__actions">
+              <Button
+                hasIconOnly
+                kind="ghost"
+                size="sm"
+                renderIcon={ArrowUp}
+                iconDescription={`Move step ${idx + 1} up`}
                 disabled={idx === 0}
                 onClick={() => handleMoveStep(idx, 'up')}
-                className="p-1 rounded text-ink-muted hover:text-ink-navy disabled:opacity-30 transition"
-                title="Move up"
-                aria-label={`Move step ${idx + 1} up`}
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
+              />
+              <Button
+                hasIconOnly
+                kind="ghost"
+                size="sm"
+                renderIcon={ArrowDown}
+                iconDescription={`Move step ${idx + 1} down`}
                 disabled={idx === steps.length - 1}
                 onClick={() => handleMoveStep(idx, 'down')}
-                className="p-1 rounded text-ink-muted hover:text-ink-navy disabled:opacity-30 transition"
-                title="Move down"
-                aria-label={`Move step ${idx + 1} down`}
-              >
-                <ArrowDown className="w-3.5 h-3.5" />
-              </button>
+              />
               {steps.length > 2 && (
-                <button
-                  type="button"
+                <Button
+                  hasIconOnly
+                  kind="danger--ghost"
+                  size="sm"
+                  renderIcon={TrashCan}
+                  iconDescription={`Remove step ${idx + 1}`}
                   onClick={() => handleRemoveStep(idx)}
-                  className="p-1 rounded text-accent-crimson hover:text-red-700 transition"
-                  title="Remove step"
-                  aria-label={`Remove step ${idx + 1}`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                />
               )}
             </div>
           </div>
@@ -121,9 +133,13 @@ export function CycleStepsEditor({ steps, onChange }: CycleStepsEditorProps) {
       </div>
 
       {hasDuplicates && (
-        <p role="alert" className="text-[11px] font-sans font-medium text-accent-crimson dark:text-red-300">
-          Each step in the cycle must use a unique state.
-        </p>
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title="Duplicate step"
+          subtitle="Each step in the cycle must use a unique state."
+        />
       )}
     </div>
   );

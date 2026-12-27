@@ -206,6 +206,19 @@ export function useHouseholdWebSocket({
               handleApplianceEvent(payload.data);
               break;
 
+            case 'APPLIANCE_DELETED': {
+              const applianceId = payload.data?.appliance_id;
+              if (applianceId) {
+                queryClient.setQueryData<Appliance[]>(['appliances'], (old) =>
+                  Array.isArray(old) ? old.filter((a) => a.id !== applianceId) : old
+                );
+                queryClient.removeQueries({
+                  queryKey: ['appliances', applianceId, 'history'],
+                });
+              }
+              break;
+            }
+
             case 'CHORE_UPDATED':
               handleChoreEvent(payload.data);
               break;

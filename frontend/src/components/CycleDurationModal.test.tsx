@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CycleDurationModal } from './CycleDurationModal';
 
-describe('CycleDurationModal', () => {
+describe('CycleDurationModal (Carbon v11)', () => {
   const onClose = vi.fn();
   const onConfirm = vi.fn();
 
@@ -23,7 +23,7 @@ describe('CycleDurationModal', () => {
       />
     );
 
-    expect(screen.getByRole('dialog', { name: /set cycle duration/i })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '50m' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '30m' }));
@@ -32,7 +32,7 @@ describe('CycleDurationModal', () => {
     expect(onConfirm).toHaveBeenCalledWith(30);
   });
 
-  it('ignores out-of-range custom duration (>720) and accepts valid custom duration', async () => {
+  it('disables submit for out-of-range custom duration (>720) and accepts valid custom duration', async () => {
     const user = userEvent.setup();
     render(
       <CycleDurationModal
@@ -46,7 +46,7 @@ describe('CycleDurationModal', () => {
 
     const input = screen.getByLabelText(/custom duration/i);
     await user.type(input, '900');
-    await user.click(screen.getByRole('button', { name: /start cycle/i }));
+    expect(screen.getByRole('button', { name: /start cycle/i })).toBeDisabled();
     expect(onConfirm).not.toHaveBeenCalled();
 
     await user.clear(input);

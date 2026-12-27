@@ -1,7 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
-import { cn } from '../../utils/cn';
+import { ToastNotification } from '@carbon/react';
 
 export type ToastVariant = 'info' | 'success' | 'error';
 
@@ -17,18 +15,6 @@ export interface ToastContextValue {
 }
 
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
-
-const variantStyles: Record<ToastVariant, string> = {
-  info: 'bg-canvas-card border-border-stone text-ink-primary',
-  success: 'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-200 dark:border-emerald-800 text-accent-sage dark:text-emerald-200',
-  error: 'bg-red-50 dark:bg-red-950/90 border-red-200 dark:border-red-800 text-accent-crimson dark:text-red-200',
-};
-
-const variantIcons: Record<ToastVariant, React.ComponentType<{ className?: string }>> = {
-  info: Info,
-  success: CheckCircle2,
-  error: AlertCircle,
-};
 
 let toastCounter = 0;
 
@@ -80,37 +66,23 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div
         aria-live="polite"
         aria-atomic="false"
-        className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
+        className="chores-toast-container"
       >
-        <AnimatePresence>
-          {toasts.map((toast) => {
-            const Icon = variantIcons[toast.variant];
-            return (
-              <motion.div
-                key={toast.id}
-                role={toast.variant === 'error' ? 'alert' : 'status'}
-                initial={{ opacity: 0, y: 12, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                className={cn(
-                  'pointer-events-auto flex items-start gap-2.5 p-3 rounded-xl border shadow-paper-md font-sans text-xs font-medium',
-                  variantStyles[toast.variant]
-                )}
-              >
-                <Icon className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="flex-1 leading-snug">{toast.message}</span>
-                <button
-                  type="button"
-                  onClick={() => dismissToast(toast.id)}
-                  aria-label="Dismiss notification"
-                  className="p-0.5 rounded opacity-70 hover:opacity-100 transition shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
+        {toasts.map((toast) => (
+          <ToastNotification
+            key={toast.id}
+            kind={toast.variant}
+            lowContrast
+            role={toast.variant === 'error' ? 'alert' : 'status'}
+            title={toast.message}
+            aria-label="Dismiss notification"
+            timeout={0}
+            onClose={() => {
+              dismissToast(toast.id);
+              return true;
+            }}
+          />
+        ))}
       </div>
     </ToastContext.Provider>
   );

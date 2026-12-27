@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Header } from './Header';
 import { AudioProvider } from '../context/AudioContext';
+import { ThemeProvider } from '../context/ThemeContext';
 import { audioService } from '../utils/audioService';
 import { Member, Household } from '../types';
 
@@ -33,18 +34,21 @@ describe('Header Component', () => {
 
   const renderHeader = (props: React.ComponentProps<typeof Header>) =>
     render(
-      <AudioProvider>
-        <Header {...props} />
-      </AudioProvider>
+      <ThemeProvider>
+        <AudioProvider>
+          <Header {...props} />
+        </AudioProvider>
+      </ThemeProvider>
     );
 
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
     audioService.setEnabled(false);
+    document.documentElement.classList.remove('dark', 'cds--g10', 'cds--g100');
   });
 
-  it('renders household name, member nickname, and navigation tabs', () => {
+  it('renders household name, desktop navigation links, and mobile bottom nav', () => {
     renderHeader({
       household: mockHousehold,
       member: mockActiveMember,
@@ -53,26 +57,27 @@ describe('Header Component', () => {
     });
 
     expect(screen.getByText('Sunset Villa')).toBeInTheDocument();
-    expect(screen.getByText('Alex')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /appliances/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /chores/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /settings/i })).toBeInTheDocument();
-    expect(screen.queryByText(/away/i)).not.toBeInTheDocument();
+
+    const mobileNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    expect(mobileNav).toBeInTheDocument();
+    expect(within(mobileNav).getByRole('button', { name: /appliances/i })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+    expect(within(mobileNav).getByRole('button', { name: /chores/i })).not.toHaveAttribute(
+      'aria-current'
+    );
+    expect(within(mobileNav).getByRole('button', { name: /settings/i })).not.toHaveAttribute(
+      'aria-current'
+    );
+
+    const desktopNav = screen.getByRole('navigation', { name: 'Header navigation' });
+    expect(within(desktopNav).getByRole('link', { name: /appliances/i })).toBeInTheDocument();
+    expect(within(desktopNav).getByRole('link', { name: /chores/i })).toBeInTheDocument();
+    expect(within(desktopNav).getByRole('link', { name: /settings/i })).toBeInTheDocument();
   });
 
-  it('displays away indicator when member status is away', () => {
-    renderHeader({
-      household: mockHousehold,
-      member: mockAwayMember,
-      activeTab: 'chores',
-      onTabChange: vi.fn(),
-    });
-
-    expect(screen.getByText('Sam')).toBeInTheDocument();
-    expect(screen.getByText(/away/i)).toBeInTheDocument();
-  });
-
-  it('calls onTabChange when navigation tabs are clicked', async () => {
+  it('calls onTabChange from both desktop HeaderNavigation and mobile bottom nav', async () => {
     const user = userEvent.setup();
     const onTabChange = vi.fn();
     renderHeader({
@@ -82,22 +87,17 @@ describe('Header Component', () => {
       onTabChange,
     });
 
-    await user.click(screen.getByRole('tab', { name: /chores/i }));
+    const desktopNav = screen.getByRole('navigation', { name: 'Header navigation' });
+    await user.click(within(desktopNav).getByRole('link', { name: /chores/i }));
     expect(onTabChange).toHaveBeenCalledWith('chores');
 
-    await user.click(screen.getByRole('tab', { name: /settings/i }));
+    const mobileNav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    await user.click(within(mobileNav).getByRole('button', { name: /settings/i }));
     expect(onTabChange).toHaveBeenCalledWith('settings');
   });
 
-  it('copies invite code to clipboard when invite code button is clicked', async () => {
+  it('toggles theme from HeaderGlobalBar', async () => {
     const user = userEvent.setup();
-    const writeTextMock = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: writeTextMock },
-      configurable: true,
-      writable: true,
-    });
-
     renderHeader({
       household: mockHousehold,
       member: mockActiveMember,
@@ -105,16 +105,19 @@ describe('Header Component', () => {
       onTabChange: vi.fn(),
     });
 
-    const inviteBtn = screen.getByRole('button', { name: /ABC123|invite/i });
-    await user.click(inviteBtn);
+    const themeBtn = screen.getByRole('button', { name: /switch to dark mode/i });
+    const header = screen.getByRole('banner');
+    expect(header).toHaveClass('cds--g100');
+    expect(screen.getByLabelText('Account and household menu')).toHaveClass('cds--g10');
 
-    expect(writeTextMock).toHaveBeenCalledWith('ABC123');
-    await waitFor(() => {
-      expect(screen.getByText(/copied/i)).toBeInTheDocument();
-    });
+    await user.click(themeBtn);
+    expect(document.documentElement.classList.contains('cds--g100')).toBe(true);
+    expect(header).toHaveClass('cds--g100');
+    expect(screen.getByLabelText('Account and household menu')).toHaveClass('cds--g100');
+    expect(screen.getByRole('button', { name: /switch to light mode/i })).toBeInTheDocument();
   });
 
-  it('renders audio mute toggle button and toggles unified audioService on click', async () => {
+  it('renders audio mute toggle button and toggles audioService on click', async () => {
     const user = userEvent.setup();
     audioService.setEnabled(true);
 
@@ -134,15 +137,75 @@ describe('Header Component', () => {
     expect(screen.getByRole('button', { name: /unmute audio feedback/i })).toBeInTheDocument();
   });
 
-  it('does not render SpiralSpine component', () => {
-    const { container } = renderHeader({
+  it('opens Account HeaderPanel showing nickname, tags, kiosk indicator, invite code, away toggle, and sign out', async () => {
+    const user = userEvent.setup();
+    const onToggleAway = vi.fn().mockResolvedValue(undefined);
+    const onLogout = vi.fn();
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+      writable: true,
+    });
+
+    renderHeader({
+      household: mockHousehold,
+      member: mockAwayMember,
+      activeTab: 'chores',
+      onTabChange: vi.fn(),
+      onToggleAway,
+      onLogout,
+      kioskActive: true,
+    });
+
+    const accountBtn = screen.getByRole('button', { name: /account and household/i });
+    expect(accountBtn).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(accountBtn);
+    expect(accountBtn).toHaveAttribute('aria-expanded', 'true');
+
+    const panel = screen.getByLabelText('Account and household menu');
+    expect(within(panel).getByText('Sam')).toBeInTheDocument();
+    expect(within(panel).getByTitle('Admin')).toBeInTheDocument();
+    expect(within(panel).getByTitle('Away')).toBeInTheDocument();
+    expect(within(panel).getByTitle('Kiosk active')).toBeInTheDocument();
+
+    const codeBtn = within(panel).getByRole('button', { name: /copy invite code|ABC123/i });
+    await user.click(codeBtn);
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith('ABC123');
+    });
+
+    const awayToggle = within(panel).getByRole('switch', { name: /away mode/i });
+    expect(awayToggle).toBeChecked();
+    await user.click(awayToggle);
+    expect(onToggleAway).toHaveBeenCalledWith('active');
+
+    await user.click(within(panel).getByRole('button', { name: /sign out/i }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismisses Account HeaderPanel on Escape key and click outside', async () => {
+    const user = userEvent.setup();
+    renderHeader({
       household: mockHousehold,
       member: mockActiveMember,
       activeTab: 'appliances',
       onTabChange: vi.fn(),
     });
 
-    expect(container.querySelector('[aria-label="Spiral binding"]')).toBeNull();
-    expect(container.querySelector('svg[data-testid="spiral-loop"]')).toBeNull();
+    const accountBtn = screen.getByRole('button', { name: /account and household/i });
+
+    // Dismiss via Escape
+    await user.click(accountBtn);
+    expect(accountBtn).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+    expect(accountBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Dismiss via click outside
+    await user.click(accountBtn);
+    expect(accountBtn).toHaveAttribute('aria-expanded', 'true');
+    await user.click(document.body);
+    expect(accountBtn).toHaveAttribute('aria-expanded', 'false');
   });
 });

@@ -36,7 +36,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.documentElement.classList.toggle('dark', theme === 'dark');
+      const isDark = theme === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.classList.toggle('cds--g100', isDark);
+      document.documentElement.classList.toggle('cds--g10', !isDark);
     }
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);

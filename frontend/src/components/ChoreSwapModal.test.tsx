@@ -32,23 +32,23 @@ describe('ChoreSwapModal', () => {
     expect(screen.getByRole('button', { name: /confirm swap/i })).toBeDisabled();
   });
 
-  it('allows selecting a second target and submitting swap', async () => {
+  it('allows selecting a second target radio option and submitting swap', async () => {
     const user = userEvent.setup();
     onSwap.mockResolvedValueOnce(undefined);
 
     const source = makeAssignment({
       id: 'src-1',
-      chore: makeChore({ title: 'Dishes' }),
+      chore: makeChore({ title: 'Dishes', effort_weight: 1 }),
       member: makeMember({ nickname: 'Alex' }),
     });
     const target1 = makeAssignment({
       id: 'tgt-1',
-      chore: makeChore({ title: 'Sweep' }),
+      chore: makeChore({ title: 'Sweep', effort_weight: 2 }),
       member: makeMember({ nickname: 'Sam' }),
     });
     const target2 = makeAssignment({
       id: 'tgt-2',
-      chore: makeChore({ title: 'Mop' }),
+      chore: makeChore({ title: 'Mop', effort_weight: 1 }),
       member: makeMember({ nickname: 'Casey' }),
     });
 
@@ -62,14 +62,15 @@ describe('ChoreSwapModal', () => {
       />
     );
 
-    await user.click(screen.getByRole('button', { name: /mop/i }));
+    expect(screen.getByText('1 pt')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /mop/i }));
     await user.click(screen.getByRole('button', { name: /confirm swap/i }));
 
     expect(onSwap).toHaveBeenCalledWith('src-1', 'tgt-2');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('surfaces inline ErrorBanner if swap fails', async () => {
+  it('surfaces inline error notification if swap fails', async () => {
     const user = userEvent.setup();
     onSwap.mockRejectedValueOnce(new Error('Target is already completed'));
 
@@ -89,7 +90,7 @@ describe('ChoreSwapModal', () => {
     await user.click(screen.getByRole('button', { name: /confirm swap/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('Target is already completed');
+      expect(screen.getByText('Target is already completed')).toBeInTheDocument();
     });
     expect(onClose).not.toHaveBeenCalled();
   });

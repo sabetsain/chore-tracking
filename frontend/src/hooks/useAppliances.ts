@@ -19,6 +19,7 @@ export interface ApplianceDomain {
   createAppliance: (data: ApplianceCreate) => Promise<void>;
   updateAppliance: (id: string, data: ApplianceUpdate) => Promise<void>;
   resetAppliance: (id: string) => Promise<void>;
+  deleteAppliance: (id: string) => Promise<void>;
   pendingAttentionCount: number;
 }
 
@@ -95,6 +96,14 @@ export function useAppliances(): ApplianceDomain {
     },
   });
 
+  const deleteApplianceMutation = useMutation({
+    mutationFn: (id: string) => api.deleteAppliance(id),
+    onSuccess: (_data, id) => {
+      queryClient.removeQueries({ queryKey: ['appliances', id, 'history'] });
+      queryClient.invalidateQueries({ queryKey: ['appliances'] });
+    },
+  });
+
   const pendingAttentionCount = useMemo(
     () =>
       appliances.filter(
@@ -122,6 +131,10 @@ export function useAppliances(): ApplianceDomain {
     resetAppliance: (id: string) =>
       trackPending(id, async () => {
         await resetApplianceMutation.mutateAsync(id);
+      }),
+    deleteAppliance: (id: string) =>
+      trackPending(id, async () => {
+        await deleteApplianceMutation.mutateAsync(id);
       }),
     pendingAttentionCount,
   };

@@ -1,10 +1,22 @@
 import { useState } from 'react';
-import { Home, Sparkles, ArrowRight, Sun, Moon } from 'lucide-react';
-import { PaperCard } from './stationery/PaperCard';
-import { Button, ErrorBanner, FormField } from './ui';
+import {
+  Button,
+  InlineNotification,
+  Layer,
+  PasswordInput,
+  Tab,
+  TabList,
+  Tabs,
+  TextInput,
+  Tile,
+} from '@carbon/react';
+import { ArrowRight, Asleep, Flash, Home, Light } from '@carbon/icons-react';
 import { useTheme } from '../context/ThemeContext';
+import '../styles/shell.scss';
 
-type Tab = 'join' | 'create' | 'login';
+type TabKey = 'join' | 'create' | 'login';
+
+const TAB_KEYS: TabKey[] = ['join', 'create', 'login'];
 
 interface OnboardingProps {
   onLogin: (data: { nickname: string; pin?: string; invite_code?: string }) => Promise<void>;
@@ -12,11 +24,18 @@ interface OnboardingProps {
   onCreate: (data: { name: string; timezone?: string; nickname: string; pin?: string }) => Promise<void>;
 }
 
+function formatErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+  return 'Something went wrong while signing in. Please try again.';
+}
+
 export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
-  const [tab, setTab] = useState<Tab>('join');
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const { isDark, toggleTheme } = useTheme();
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState(false);
 
   const [inviteCode, setInviteCode] = useState('');
   const [householdName, setHouseholdName] = useState('');
@@ -26,8 +45,10 @@ export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
     Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   );
 
-  const handleTabChange = (nextTab: Tab) => {
-    setTab(nextTab);
+  const tab: TabKey = TAB_KEYS[selectedIndex] ?? 'join';
+
+  const handleTabChange = (data: { selectedIndex: number }) => {
+    setSelectedIndex(data.selectedIndex);
     setError(null);
   };
 
@@ -38,8 +59,8 @@ export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
 
     try {
       if (tab === 'join') {
-        if (!inviteCode || !nickname) {
-          throw new Error('Please provide both invite code and your nickname');
+        if (!inviteCode.trim() || !nickname.trim()) {
+          throw new Error('Please provide both invite code and your nickname.');
         }
         await onJoin({
           invite_code: inviteCode.trim().toUpperCase(),
@@ -47,8 +68,8 @@ export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
           pin: pin.trim() || undefined,
         });
       } else if (tab === 'create') {
-        if (!householdName || !nickname) {
-          throw new Error('Please provide both household name and your nickname');
+        if (!householdName.trim() || !nickname.trim()) {
+          throw new Error('Please provide both household name and your nickname.');
         }
         await onCreate({
           name: householdName.trim(),
@@ -56,199 +77,141 @@ export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
           pin: pin.trim() || undefined,
           timezone,
         });
-      } else if (tab === 'login') {
-        if (!nickname) {
-          throw new Error('Please provide your nickname');
+      } else {
+        if (!inviteCode.trim() || !nickname.trim()) {
+          throw new Error('Please provide both invite code and your nickname.');
         }
         await onLogin({
           nickname: nickname.trim(),
           pin: pin.trim() || undefined,
-          invite_code: inviteCode.trim().toUpperCase() || undefined,
+          invite_code: inviteCode.trim().toUpperCase(),
         });
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'An error occurred during authentication');
+      setError(formatErrorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-canvas-bg text-ink-primary flex flex-col justify-center items-center px-4 sm:px-6 py-8 transition-colors duration-200">
-      {/* Top Toolbar: Theme Toggle */}
-      <div className="max-w-md w-full flex items-center justify-end mb-4">
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className="inline-flex items-center gap-2 px-3 py-1.5 bg-canvas-card hover:bg-stone-100 dark:hover:bg-stone-800 border border-border-stone rounded-lg text-xs font-sans font-semibold text-ink-primary shadow-paper-sm transition-all active:scale-95"
-          title="Toggle Theme"
-          aria-label="Toggle Theme"
-        >
-          {isDark ? (
-            <>
-              <Sun className="w-4 h-4 text-accent-slate" />
-              <span>Light Mode</span>
-            </>
-          ) : (
-            <>
-              <Moon className="w-4 h-4 text-accent-slate" />
-              <span>Dark Mode</span>
-            </>
-          )}
-        </button>
-      </div>
+    <div className="chores-onboarding">
+      <div className="chores-onboarding__shell">
+        <div className="chores-onboarding__toolbar">
+          <Button
+            hasIconOnly
+            kind="ghost"
+            size="lg"
+            renderIcon={isDark ? Light : Asleep}
+            iconDescription="Toggle dark mode"
+            tooltipPosition="left"
+            onClick={toggleTheme}
+          />
+        </div>
 
-      {/* Warm Minimalist Container */}
-      <div className="max-w-md w-full space-y-6">
-        <div className="text-center select-none">
-          <div className="w-14 h-14 rounded-2xl bg-accent-slate text-white flex items-center justify-center mx-auto mb-3 shadow-paper-sm">
-            <Home className="w-7 h-7" />
+        <div className="chores-onboarding__hero">
+          <div className="chores-onboarding__icon" aria-hidden="true">
+            <Home size={24} />
           </div>
-          <h1 className="text-3xl font-sans font-bold tracking-tight text-ink-primary">
-            Household Coordination
-          </h1>
-          <p className="text-sm font-sans text-ink-secondary mt-1">
+          <h1 className="chores-onboarding__title">Household Coordination</h1>
+          <p className="chores-onboarding__subtitle">
             Calm, equitable chores &amp; shared appliance status for your home.
           </p>
         </div>
 
-        <PaperCard
-          variant="card"
-          className="p-6 shadow-paper-md border border-border-stone rounded-2xl"
-        >
-          {/* Tab Selector */}
-          <div
-            role="tablist"
-            aria-label="Onboarding Options"
-            className="flex p-1 bg-stone-100 dark:bg-stone-900/60 rounded-xl mb-6 text-xs font-sans font-bold border border-border-stone"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'join'}
-              onClick={() => handleTabChange('join')}
-              className={`flex-1 py-2 text-sm rounded-lg transition-all ${
-                tab === 'join'
-                  ? 'bg-canvas-card text-ink-primary shadow-paper-sm'
-                  : 'text-ink-secondary hover:text-ink-primary'
-              }`}
-            >
-              Join House
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'create'}
-              onClick={() => handleTabChange('create')}
-              className={`flex-1 py-2 text-sm rounded-lg transition-all ${
-                tab === 'create'
-                  ? 'bg-canvas-card text-ink-primary shadow-paper-sm'
-                  : 'text-ink-secondary hover:text-ink-primary'
-              }`}
-            >
-              Create House
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'login'}
-              onClick={() => handleTabChange('login')}
-              className={`flex-1 py-2 text-sm rounded-lg transition-all ${
-                tab === 'login'
-                  ? 'bg-canvas-card text-ink-primary shadow-paper-sm'
-                  : 'text-ink-secondary hover:text-ink-primary'
-              }`}
-            >
-              Log In
-            </button>
+        <Tile className="chores-onboarding__tile">
+          <div className="chores-onboarding__tabs">
+            <Tabs selectedIndex={selectedIndex} onChange={handleTabChange}>
+              <TabList contained aria-label="Onboarding options">
+                <Tab>Join House</Tab>
+                <Tab>Create House</Tab>
+                <Tab>Log In</Tab>
+              </TabList>
+            </Tabs>
           </div>
 
-          <ErrorBanner message={error} className="mb-4" />
+          {error && (
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              title="Authentication error"
+              subtitle={error}
+              className="chores-onboarding__notification"
+            />
+          )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {tab === 'create' && (
-              <FormField id="onboarding-household-name" label="Household Name" required>
-                <input
-                  type="text"
-                  required
+          <Layer>
+            <form onSubmit={handleSubmit} className="chores-onboarding__form">
+              {tab === 'create' && (
+                <TextInput
+                  id="onboarding-household-name"
+                  labelText="Household Name"
                   placeholder="House or apartment name (e.g. Maple Grove)"
+                  size="lg"
+                  required
                   value={householdName}
                   onChange={(e) => setHouseholdName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-canvas-bg dark:bg-[#141312] border border-border-stone rounded-lg text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-slate transition font-sans"
                 />
-              </FormField>
-            )}
+              )}
 
-            {(tab === 'join' || tab === 'login') && (
-              <FormField
-                id="onboarding-invite-code"
-                label={tab === 'login' ? 'Invite Code (optional)' : 'Invite Code'}
-                required={tab === 'join'}
-              >
-                <input
-                  type="text"
-                  required={tab === 'join'}
-                  maxLength={6}
-                  placeholder="6-letter code (e.g. ABC123)"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                  className="w-full px-3.5 py-2.5 bg-canvas-bg dark:bg-[#141312] border border-border-stone rounded-lg text-sm font-mono tracking-wider uppercase text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-slate transition"
-                />
-              </FormField>
-            )}
+              {(tab === 'join' || tab === 'login') && (
+                <div className="chores-onboarding__code-input">
+                  <TextInput
+                    id="onboarding-invite-code"
+                    labelText="Invite Code"
+                    helperText="Required to identify your household."
+                    placeholder="6-character code (e.g. ABC123)"
+                    size="lg"
+                    required
+                    maxLength={6}
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                  />
+                </div>
+              )}
 
-            <FormField id="onboarding-nickname" label="Your Nickname" required>
-              <input
-                type="text"
-                required
+              <TextInput
+                id="onboarding-nickname"
+                labelText="Your Nickname"
                 placeholder="Your nickname (e.g. Alex, Sam)"
+                size="lg"
+                required
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-canvas-bg dark:bg-[#141312] border border-border-stone rounded-lg text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-slate transition font-sans"
               />
-            </FormField>
 
-            <FormField id="onboarding-pin" label="4-Digit PIN (optional)">
-              <input
-                type="password"
+              <PasswordInput
+                id="onboarding-pin"
+                labelText="4-Digit PIN (optional)"
+                placeholder="4-digit PIN (optional)"
+                size="lg"
                 maxLength={4}
                 pattern="[0-9]*"
-                placeholder="4-digit PIN (optional)"
+                inputMode="numeric"
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-canvas-bg dark:bg-[#141312] border border-border-stone rounded-lg text-sm font-mono text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent-slate transition"
               />
-            </FormField>
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              fullWidth
-              loading={loading}
-              className="mt-2"
-            >
-              {loading ? (
-                'Loading...'
-              ) : tab === 'join' ? (
-                <span className="inline-flex items-center gap-2">
-                  <span>Join Household</span>
-                  <ArrowRight className="w-4 h-4" />
-                </span>
-              ) : tab === 'create' ? (
-                <span className="inline-flex items-center gap-2">
-                  <span>Create Household</span>
-                  <Sparkles className="w-4 h-4" />
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-2">
-                  <span>Log In to Household</span>
-                  <ArrowRight className="w-4 h-4" />
-                </span>
-              )}
-            </Button>
-          </form>
-        </PaperCard>
+              <Button
+                type="submit"
+                kind="primary"
+                size="lg"
+                disabled={loading}
+                renderIcon={tab === 'create' ? Flash : ArrowRight}
+                className="chores-btn-full"
+              >
+                {loading
+                  ? 'Loading...'
+                  : tab === 'join'
+                    ? 'Join Household'
+                    : tab === 'create'
+                      ? 'Create Household'
+                      : 'Log In to Household'}
+              </Button>
+            </form>
+          </Layer>
+        </Tile>
       </div>
     </div>
   );

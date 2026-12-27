@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -91,6 +91,18 @@ async def update_appliance(
         appliance_id=appliance_id,
         data=data,
     )
+
+
+@router.delete("/{appliance_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_appliance(
+    appliance_id: uuid.UUID,
+    m: Member = Depends(get_current_member),
+    uow: UnitOfWork = Depends(get_uow),
+):
+    await appliance_service.delete_appliance(
+        uow=uow, household_id=m.household_id, appliance_id=appliance_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{appliance_id}/history", response_model=list[ApplianceStateLogOut])

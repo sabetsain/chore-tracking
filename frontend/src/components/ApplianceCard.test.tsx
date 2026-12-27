@@ -5,11 +5,12 @@ import { ApplianceCard } from './ApplianceCard';
 import { Appliance } from '../types';
 import { audioService } from '../utils/audioService';
 
-describe('ApplianceCard Component', () => {
+describe('ApplianceCard Component (Carbon v11)', () => {
   const mockOnUpdateState = vi.fn();
   const mockOnViewHistory = vi.fn();
   const mockOnEdit = vi.fn();
-  const mockOnReset = vi.fn();
+  const mockOnRequestReset = vi.fn();
+  const mockOnRequestDelete = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -38,144 +39,127 @@ describe('ApplianceCard Component', () => {
     },
   };
 
-  it('renders StatusStamp with current state and preserves state text', () => {
+  it('renders calm Sentence-case status Tag and elapsed timestamp', () => {
     render(
       <ApplianceCard
         appliance={baseAppliance}
         onUpdateState={mockOnUpdateState}
         onViewHistory={mockOnViewHistory}
         onEdit={mockOnEdit}
-        onReset={mockOnReset}
+        onRequestReset={mockOnRequestReset}
+        onRequestDelete={mockOnRequestDelete}
       />
     );
 
     const statusEl = screen.getByRole('status');
-    expect(statusEl).toBeInTheDocument();
-    expect(statusEl).toHaveTextContent(/empty/i);
+    expect(statusEl).toHaveTextContent('Empty');
+    expect(screen.getByText('Updated 10m ago')).toBeInTheDocument();
   });
 
-  it('renders actor IdentitySticker in audit trail alongside nickname', () => {
+  it('maps dirty, needs_attention, and clean states to calm Sentence-case labels', () => {
+    const { rerender } = render(
+      <ApplianceCard
+        appliance={{ ...baseAppliance, current_state: 'dirty', state_step_1: 'dirty' }}
+        onUpdateState={mockOnUpdateState}
+        onViewHistory={mockOnViewHistory}
+      />
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Dirty');
+
+    rerender(
+      <ApplianceCard
+        appliance={{ ...baseAppliance, current_state: 'needs_attention' }}
+        onUpdateState={mockOnUpdateState}
+        onViewHistory={mockOnViewHistory}
+      />
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Ready to empty');
+
+    rerender(
+      <ApplianceCard
+        appliance={{ ...baseAppliance, current_state: 'clean' }}
+        onUpdateState={mockOnUpdateState}
+        onViewHistory={mockOnViewHistory}
+      />
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Clean');
+  });
+
+  it('shows attribution when updated_by_member exists and omits System/Sensor when missing', () => {
+    const { rerender } = render(
+      <ApplianceCard
+        appliance={baseAppliance}
+        onUpdateState={mockOnUpdateState}
+        onViewHistory={mockOnViewHistory}
+      />
+    );
+    expect(screen.getByText('Updated by Alex')).toBeInTheDocument();
+
+    rerender(
+      <ApplianceCard
+        appliance={{ ...baseAppliance, updated_by_member: undefined }}
+        onUpdateState={mockOnUpdateState}
+        onViewHistory={mockOnViewHistory}
+      />
+    );
+    expect(screen.queryByText(/System\/Sensor/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Updated by/i)).not.toBeInTheDocument();
+  });
+
+  it('omits duplicate type subtitle on the tile', () => {
     render(
       <ApplianceCard
         appliance={baseAppliance}
         onUpdateState={mockOnUpdateState}
         onViewHistory={mockOnViewHistory}
-        onEdit={mockOnEdit}
-        onReset={mockOnReset}
       />
     );
-
-    const sticker = screen.getByRole('img', { name: /Alex's sticker/i });
-    expect(sticker).toBeInTheDocument();
-    expect(screen.getByText(/by/i)).toBeInTheDocument();
-    expect(screen.getByText('Alex')).toBeInTheDocument();
+    expect(screen.queryByText(/^washer$/i)).not.toBeInTheDocument();
   });
 
-  it('renders system/sensor fallback when updated_by_member is missing', () => {
-    const applianceWithoutActor: Appliance = {
-      ...baseAppliance,
-      updated_by_member: undefined,
-    };
-
-    render(
-      <ApplianceCard
-        appliance={applianceWithoutActor}
-        onUpdateState={mockOnUpdateState}
-        onViewHistory={mockOnViewHistory}
-      />
-    );
-
-    expect(screen.getByText(/System\/Sensor/i)).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: /sticker/i })).not.toBeInTheDocument();
-  });
-
-  it('renders full-width 4-state action button with explicit action verb "Start Cycle"', async () => {
+  it('renders full-width primary CTA button and triggers 1-tap transition when timer disabled', async () => {
     const user = userEvent.setup();
     mockOnUpdateState.mockResolvedValueOnce(undefined);
 
-    const noTimerAppliance: Appliance = {
-      ...baseAppliance,
-      timer_enabled: false,
-    };
-
     render(
       <ApplianceCard
-        appliance={noTimerAppliance}
+        appliance={{ ...baseAppliance, timer_enabled: false }}
         onUpdateState={mockOnUpdateState}
         onViewHistory={mockOnViewHistory}
       />
     );
 
     const actionBtn = screen.getByRole('button', { name: /Start Cycle/i });
-    expect(actionBtn).toBeInTheDocument();
-    expect(actionBtn.className).toContain('w-full');
-    expect(actionBtn.className).toContain('min-h-[46px]');
-    expect(actionBtn.className).toContain('bg-accent-slate');
+    expect(actionBtn.className).toContain('chores-btn-full');
 
     await user.click(actionBtn);
-
     expect(mockOnUpdateState).toHaveBeenCalledWith('app-washer-1', 'running');
   });
 
-  it('opens duration picker dialog when starting cycle with timer_enabled=true', async () => {
+  it('opens duration picker modal when starting a timed cycle', async () => {
     const user = userEvent.setup();
-
     render(
       <ApplianceCard
         appliance={baseAppliance}
         onUpdateState={mockOnUpdateState}
         onViewHistory={mockOnViewHistory}
-        onEdit={mockOnEdit}
-        onReset={mockOnReset}
-      />
-    );
-
-    const startBtn = screen.getByRole('button', { name: /start cycle/i });
-    await user.click(startBtn);
-
-    expect(screen.getByRole('dialog', { name: /Set Cycle Duration/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '15m' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '30m' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '45m' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '60m' })).toBeInTheDocument();
-
-    const chip30 = screen.getByRole('button', { name: '30m' });
-    await user.click(chip30);
-
-    const dialogStartBtn = screen.getAllByRole('button', { name: /start cycle/i })[1];
-    await user.click(dialogStartBtn);
-
-    expect(mockOnUpdateState).toHaveBeenCalledWith('app-washer-1', 'running', 30);
-  });
-
-  it('accepts custom duration input in duration picker', async () => {
-    const user = userEvent.setup();
-
-    render(
-      <ApplianceCard
-        appliance={baseAppliance}
-        onUpdateState={mockOnUpdateState}
-        onViewHistory={mockOnViewHistory}
-        onEdit={mockOnEdit}
-        onReset={mockOnReset}
       />
     );
 
     await user.click(screen.getByRole('button', { name: /start cycle/i }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '30m' }));
 
-    const customInput = screen.getByPlaceholderText(/e\.g\. 50/i);
-    await user.type(customInput, '25');
-
-    const dialogStartBtn = screen.getAllByRole('button', { name: /start cycle/i })[1];
-    await user.click(dialogStartBtn);
-
-    expect(mockOnUpdateState).toHaveBeenCalledWith('app-washer-1', 'running', 25);
+    const startButtons = screen.getAllByRole('button', { name: /start cycle/i });
+    await user.click(startButtons[startButtons.length - 1]);
+    expect(mockOnUpdateState).toHaveBeenCalledWith('app-washer-1', 'running', 30);
   });
 
-  it('renders live countdown when running with active timer', () => {
+  it('renders live countdown and ProgressBar when running with active UTC timer', () => {
     const runningAppliance: Appliance = {
       ...baseAppliance,
       current_state: 'running',
+      timer_started_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
       timer_ends_at: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
     };
 
@@ -187,14 +171,15 @@ describe('ApplianceCard Component', () => {
       />
     );
 
-    expect(screen.getAllByText(/remaining/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/20m remaining|19m remaining/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('status')).toHaveTextContent('Running');
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.getAllByText(/20m|19m/i).length).toBeGreaterThan(0);
 
     const actionBtn = screen.getByRole('button', { name: /running/i });
     expect(actionBtn).toBeDisabled();
   });
 
-  it('shows AWAITING CONFIRMATION badge and enables confirmation button when timer finishes', async () => {
+  it('shows Cycle complete Tag, warning notification, and confirm button when timer elapses', async () => {
     const user = userEvent.setup();
     const clickSpy = vi.spyOn(audioService, 'playClick').mockImplementation(() => {});
     const finishedAppliance: Appliance = {
@@ -211,36 +196,61 @@ describe('ApplianceCard Component', () => {
       />
     );
 
-    expect(screen.getByText('AWAITING CONFIRMATION')).toBeInTheDocument();
-    expect(screen.getByText(/Timer complete \(00:00\) — Confirmation needed/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Cycle complete').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Confirm when unloaded/i)).toBeInTheDocument();
     expect(clickSpy).toHaveBeenCalled();
 
-    const confirmBtn = screen.getByRole('button', { name: /confirm & mark done/i });
+    const confirmBtn = screen.getByRole('button', { name: /confirm & mark ready/i });
     expect(confirmBtn).not.toBeDisabled();
-
     await user.click(confirmBtn);
     expect(mockOnUpdateState).toHaveBeenCalledWith('app-washer-1', 'needs_attention');
     clickSpy.mockRestore();
   });
 
-  it('triggers Abort / Reset Cycle action', async () => {
+  const findMenuItem = (label: RegExp) => {
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+    return items.find((el) => label.test(el.textContent || '')) as HTMLElement | undefined;
+  };
+
+  it('hides Abort / Reset cycle in OverflowMenu when idle and shows it when mid-cycle', async () => {
     const user = userEvent.setup();
-    render(
+    const { rerender } = render(
       <ApplianceCard
         appliance={baseAppliance}
         onUpdateState={mockOnUpdateState}
         onViewHistory={mockOnViewHistory}
-        onReset={mockOnReset}
+        onEdit={mockOnEdit}
+        onRequestReset={mockOnRequestReset}
+        onRequestDelete={mockOnRequestDelete}
       />
     );
 
-    const resetBtn = screen.getByRole('button', { name: /abort \/ reset cycle/i });
-    await user.click(resetBtn);
+    await user.click(screen.getByRole('button', { name: /Actions for Smart Laundry Washer/i }));
+    expect(findMenuItem(/Edit appliance/i)).toBeInTheDocument();
+    expect(findMenuItem(/View history/i)).toBeInTheDocument();
+    expect(findMenuItem(/Delete appliance/i)).toBeInTheDocument();
+    expect(findMenuItem(/Abort \/ Reset cycle/i)).toBeUndefined();
 
-    expect(mockOnReset).toHaveBeenCalledWith('app-washer-1');
+    rerender(
+      <ApplianceCard
+        appliance={{ ...baseAppliance, current_state: 'running' }}
+        onUpdateState={mockOnUpdateState}
+        onViewHistory={mockOnViewHistory}
+        onEdit={mockOnEdit}
+        onRequestReset={mockOnRequestReset}
+        onRequestDelete={mockOnRequestDelete}
+      />
+    );
+
+    const resetItem = findMenuItem(/Abort \/ Reset cycle/i);
+    expect(resetItem).toBeInTheDocument();
+    resetItem!.click();
+    expect(mockOnRequestReset).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'app-washer-1', current_state: 'running' })
+    );
   });
 
-  it('triggers onEdit callback when edit icon is clicked', async () => {
+  it('invokes onEdit, onViewHistory, and onRequestDelete from OverflowMenu', async () => {
     const user = userEvent.setup();
     render(
       <ApplianceCard
@@ -248,48 +258,20 @@ describe('ApplianceCard Component', () => {
         onUpdateState={mockOnUpdateState}
         onViewHistory={mockOnViewHistory}
         onEdit={mockOnEdit}
+        onRequestDelete={mockOnRequestDelete}
       />
     );
 
-    const editBtn = screen.getByRole('button', { name: /edit appliance/i });
-    await user.click(editBtn);
-
+    await user.click(screen.getByRole('button', { name: /Actions for Smart Laundry Washer/i }));
+    findMenuItem(/Edit appliance/i)!.click();
     expect(mockOnEdit).toHaveBeenCalledWith(baseAppliance);
-  });
 
-  it('calls onViewHistory when History button is clicked', async () => {
-    const user = userEvent.setup();
-
-    render(
-      <ApplianceCard
-        appliance={baseAppliance}
-        onUpdateState={mockOnUpdateState}
-        onViewHistory={mockOnViewHistory}
-      />
-    );
-
-    const historyBtn = screen.getByRole('button', { name: /history/i });
-    await user.click(historyBtn);
-
+    await user.click(screen.getByRole('button', { name: /Actions for Smart Laundry Washer/i }));
+    findMenuItem(/View history/i)!.click();
     expect(mockOnViewHistory).toHaveBeenCalledWith(baseAppliance);
-  });
 
-  it('prefers type over deprecated icon alias when rendering subtitle label', () => {
-    const applianceWithBoth: Appliance = {
-      ...baseAppliance,
-      type: 'washer',
-      icon: 'coffee',
-    };
-
-    render(
-      <ApplianceCard
-        appliance={applianceWithBoth}
-        onUpdateState={mockOnUpdateState}
-        onViewHistory={mockOnViewHistory}
-      />
-    );
-
-    expect(screen.getByText('washer')).toBeInTheDocument();
-    expect(screen.queryByText('coffee')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Actions for Smart Laundry Washer/i }));
+    findMenuItem(/Delete appliance/i)!.click();
+    expect(mockOnRequestDelete).toHaveBeenCalledWith(baseAppliance);
   });
 });

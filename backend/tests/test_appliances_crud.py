@@ -3,7 +3,9 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.models import Appliance
+from app.models import Appliance, ApplianceStateLog
+from app.websocket import ws_manager
+from tests.conftest import MockWebSocket
 
 
 @pytest.mark.asyncio
@@ -442,5 +444,120 @@ async def test_default_timer_bounds_and_partial_null_updates(client: AsyncClient
     assert data["state_step_3"] is None
     assert data["state_step_1"] == "empty"
     assert data["state_step_2"] == "running"
+
+
+@pytest.mark.asyncio
+async def test_delete_appliance_success_cascades_logs_and_broadcasts_ws(
+    client: AsyncClient, db_session: AsyncSession, make_household
+):
+    hh = await make_household(name="Delete House", nickname="Alice")
+    household_id = uuid.UUID(hh["household"]["id"])
+    member_id = uuid.UUID(hh["member"]["id"])
+    headers = hh["headers"]
+
+    mock_ws = MockWebSocket()
+    ws_manager.active_connections[household_id] = {mock_ws: member_id}
+    try:
+        created = await client.post(
+            "/api/v1/appliances",
+            headers=headers,
+            json={
+                "name": "Temp Kettle",
+                "cycle_steps": ["empty", "running", "needs_attention"],
+                "timer_enabled": True,
+                "default_timer_minutes": 10,
+            },
+        )
+        assert created.status_code == 201
+        app_id = created.json()["id"]
+        app_uuid = uuid.UUID(app_id)
+
+        # Trigger state transition so an ApplianceStateLog row exists
+        transition = await client.post(
+            f"/api/v1/appliances/{app_id}/state",
+            headers=headers,
+            json={"to_state": "running", "timer_duration_minutes": 10},
+        )
+        assert transition.status_code == 200
+
+        logs_before = (
+            await db_session.execute(
+                select(ApplianceStateLog).where(ApplianceStateLog.appliance_id == app_uuid)
+            )
+        ).scalars().all()
+        assert len(logs_before) == 1
+
+        del_res = await client.delete(f"/api/v1/appliances/{app_id}", headers=headers)
+        assert del_res.status_code == 204
+        assert del_res.content == b""
+
+        # Appliance and its state logs are deleted (via ON DELETE CASCADE)
+        assert await db_session.get(Appliance, app_uuid) is None
+        logs_after = (
+            await db_session.execute(
+                select(ApplianceStateLog).where(ApplianceStateLog.appliance_id == app_uuid)
+            )
+        ).scalars().all()
+        assert logs_after == []
+
+        # Confirm WS broadcast
+        deleted_events = [m for m in mock_ws.messages if m.get("event") == "APPLIANCE_DELETED"]
+        assert len(deleted_events) == 1
+        assert deleted_events[0]["data"] == {"appliance_id": app_id}
+
+        # Subsequent GET returns 404
+        get_res = await client.get(f"/api/v1/appliances/{app_id}", headers=headers)
+        assert get_res.status_code == 404
+    finally:
+        ws_manager.disconnect(household_id, mock_ws)
+
+
+@pytest.mark.asyncio
+async def test_delete_appliance_allowed_for_non_admin_member(client: AsyncClient, make_household):
+    hh = await make_household(name="Shared House", nickname="AdminUser")
+    invite_code = hh["household"]["invite_code"]
+
+    join_res = await client.post(
+        "/api/v1/households/join",
+        json={"invite_code": invite_code, "nickname": "RegularMember"},
+    )
+    assert join_res.status_code == 200
+    member_headers = {"Authorization": f"Bearer {join_res.json()['access_token']}"}
+    assert join_res.json()["member"]["role"] == "member"
+
+    apps = (await client.get("/api/v1/appliances", headers=member_headers)).json()
+    app_id = apps[0]["id"]
+
+    del_res = await client.delete(f"/api/v1/appliances/{app_id}", headers=member_headers)
+    assert del_res.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_delete_appliance_cross_household_nonexistent_and_unauth(
+    client: AsyncClient, make_household
+):
+    h1 = await make_household(name="H1", nickname="U1")
+    h2 = await make_household(name="H2", nickname="U2")
+
+    app1_id = (await client.get("/api/v1/appliances", headers=h1["headers"])).json()[0]["id"]
+
+    # Unauthenticated -> 401
+    unauth_res = await client.delete(f"/api/v1/appliances/{app1_id}")
+    assert unauth_res.status_code == 401
+
+    # Cross-household -> 404
+    cross_res = await client.delete(f"/api/v1/appliances/{app1_id}", headers=h2["headers"])
+    assert cross_res.status_code == 404
+
+    # Nonexistent ID -> 404
+    missing_res = await client.delete(
+        f"/api/v1/appliances/{uuid.uuid4()}", headers=h1["headers"]
+    )
+    assert missing_res.status_code == 404
+
+    # Original appliance is untouched
+    still_there = await client.get(f"/api/v1/appliances/{app1_id}", headers=h1["headers"])
+    assert still_there.status_code == 200
+
 
 

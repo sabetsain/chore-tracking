@@ -162,7 +162,7 @@ describe('ChoreDutyView Component', () => {
     mockRefreshMe.mockResolvedValue(undefined);
   });
 
-  it('renders weekly chores grouped by roommate', () => {
+  it('renders weekly chores grouped by roommate without duplicate Set Away button', () => {
     renderView();
 
     expect(screen.getByText('Deep Clean Bathroom')).toBeInTheDocument();
@@ -170,6 +170,14 @@ describe('ChoreDutyView Component', () => {
     expect(screen.getByText('Vacuum Common Areas')).toBeInTheDocument();
     expect(screen.getByText(/My Duties \(Alex\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Sam's Duties/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /set away/i })).not.toBeInTheDocument();
+  });
+
+  it('shows zero-chores empty state with Add Chore CTA when no chores exist', () => {
+    renderView({ assignments: [] });
+
+    expect(screen.getByText(/no chores created yet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/all chores are currently assigned/i)).not.toBeInTheDocument();
   });
 
   it('completes single_weekly chore on 1-tap Mark Done and plays audio once via hook onSuccess', async () => {
@@ -183,8 +191,7 @@ describe('ChoreDutyView Component', () => {
     renderView();
 
     const markDoneBtn = screen.getByRole('button', { name: /mark done/i });
-    expect(markDoneBtn.className).toContain('min-h-[44px]');
-    expect(markDoneBtn.className).toContain('bg-accent-sage');
+    expect(markDoneBtn.className).toContain('chores-btn-full');
     await user.click(markDoneBtn);
 
     expect(api.completeChore).toHaveBeenCalledWith('a-1');
@@ -192,7 +199,24 @@ describe('ChoreDutyView Component', () => {
     clickSpy.mockRestore();
   });
 
-  it('opens log duty modal and logs duty instance for continuous_duty chore', async () => {
+  it('logs continuous_duty immediately in 1 tap with Log Duty and shows toast feedback', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.logChoreDuty).mockResolvedValueOnce({
+      id: 'log-1',
+      assignment_id: 'a-2',
+      actor_member_id: 'm-1',
+      log_type: 'duty_instance',
+      logged_at: new Date().toISOString(),
+    });
+
+    renderView();
+
+    await user.click(screen.getByRole('button', { name: /^log duty$/i }));
+    expect(api.logChoreDuty).toHaveBeenCalledWith('a-2', undefined);
+    expect(await screen.findByText(/logged "kitchen trash & recycling"/i)).toBeInTheDocument();
+  });
+
+  it('opens log duty modal via Log with note and submits trimmed note', async () => {
     const user = userEvent.setup();
     vi.mocked(api.logChoreDuty).mockResolvedValueOnce({
       id: 'log-1',
@@ -205,23 +229,13 @@ describe('ChoreDutyView Component', () => {
 
     renderView();
 
-    await user.click(screen.getByRole('button', { name: /log duty|log instance/i }));
+    await user.click(screen.getByRole('button', { name: /log with note/i }));
     expect(screen.getByRole('dialog', { name: /log duty instance/i })).toBeInTheDocument();
 
     await user.type(screen.getByPlaceholderText(/optional note/i), 'Emptied recycling and trash');
     await user.click(screen.getByRole('button', { name: /^submit log$/i }));
 
     expect(api.logChoreDuty).toHaveBeenCalledWith('a-2', 'Emptied recycling and trash');
-  });
-
-  it('toggles away status when Set Away button is clicked', async () => {
-    const user = userEvent.setup();
-    mockUpdateStatus.mockResolvedValueOnce(undefined);
-
-    renderView();
-
-    await user.click(screen.getByRole('button', { name: /set away|mark away/i }));
-    expect(mockUpdateStatus).toHaveBeenCalledWith('away');
   });
 
   it('opens Add Chore modal and successfully creates a new chore', async () => {
@@ -235,8 +249,8 @@ describe('ChoreDutyView Component', () => {
 
     await user.type(screen.getByLabelText(/chore title/i), 'Water Houseplants');
     await user.type(screen.getByLabelText(/description/i), 'Water ferns and succulents');
-    await user.click(screen.getByRole('button', { name: /3 pts/i }));
-    await user.click(screen.getByRole('button', { name: /continuous duty/i }));
+    await user.click(screen.getByRole('button', { name: /increment number/i }));
+    await user.click(screen.getByRole('radio', { name: /continuous duty/i }));
     await user.click(screen.getByRole('button', { name: /save chore/i }));
 
     expect(api.createChore).toHaveBeenCalledWith({
@@ -247,7 +261,7 @@ describe('ChoreDutyView Component', () => {
     });
   });
 
-  it('unchecks a completed chore and triggers uncompleteChore', async () => {
+  it('undoes a completed chore via Undo button', async () => {
     const user = userEvent.setup();
     vi.mocked(api.uncompleteChore).mockResolvedValueOnce({
       ...mockAssignments[0],
@@ -264,12 +278,12 @@ describe('ChoreDutyView Component', () => {
       ],
     });
 
-    await user.click(screen.getByRole('button', { name: /undo chore completion/i }));
+    await user.click(screen.getByRole('button', { name: /^undo$/i }));
     expect(api.uncompleteChore).toHaveBeenCalledWith('a-1');
   });
 
-  it('reassigns a chore via dropdown', async () => {
-    const user = userEvent.setup();
+  it('reassigns a chore via OverflowMenu and ChoreReassignModal', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     vi.mocked(api.reassignChore).mockResolvedValueOnce({
       ...mockAssignments[0],
       member_id: 'm-2',
@@ -277,40 +291,44 @@ describe('ChoreDutyView Component', () => {
 
     renderView();
 
-    const select = screen.getByRole('combobox', { name: /reassign deep clean bathroom/i });
-    await user.selectOptions(select, 'm-2');
+    await user.click(
+      screen.getByRole('button', { name: /actions for deep clean bathroom/i })
+    );
+    await user.click(screen.getByText(/reassign…/i));
+    expect(screen.getByRole('dialog', { name: /reassign chore/i })).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: /^reassign$/i }));
     expect(api.reassignChore).toHaveBeenCalledWith('a-1', 'm-2');
   });
 
-  it('renders paused rotation banner and activates rotation on click', async () => {
+  it('renders single paused rotation notice and activates rotation on Start Rotation click', async () => {
     const user = userEvent.setup();
     vi.mocked(api.activateRotation).mockResolvedValueOnce(mockAssignments);
 
     renderView({ household: { ...baseHousehold, chore_rotation_active: false } });
 
-    const activateBtn = screen.getByRole('button', {
-      name: /distribute into buckets & start rotation/i,
-    });
-    await user.click(activateBtn);
-
+    expect(screen.getAllByText(/rotation paused/i)).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: /^start rotation$/i }));
     expect(api.activateRotation).toHaveBeenCalledTimes(1);
   });
 
-  it('renders active rotation controls (Re-shuffle and Pause) without raw emojis', async () => {
+  it('requires confirmation modal before Re-shuffle executes and supports Pause Rotation', async () => {
     const user = userEvent.setup();
     vi.mocked(api.reshuffleRotation).mockResolvedValueOnce(mockAssignments);
     vi.mocked(api.deactivateRotation).mockResolvedValueOnce(mockAssignments);
 
     renderView({ household: { ...baseHousehold, chore_rotation_active: true } });
 
-    const reshuffleBtn = screen.getByRole('button', { name: /^re-shuffle buckets$/i });
-    const pauseBtn = screen.getByRole('button', { name: /^pause rotation$/i });
+    await user.click(screen.getByRole('button', { name: /^re-shuffle$/i }));
+    expect(api.reshuffleRotation).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('dialog', { name: /re-shuffle weekly assignments/i })
+    ).toBeInTheDocument();
 
-    await user.click(reshuffleBtn);
+    await user.click(screen.getByRole('button', { name: /confirm re-shuffle/i }));
     expect(api.reshuffleRotation).toHaveBeenCalledTimes(1);
 
-    await user.click(pauseBtn);
+    await user.click(screen.getByRole('button', { name: /^pause rotation$/i }));
     expect(api.deactivateRotation).toHaveBeenCalledTimes(1);
   });
 });

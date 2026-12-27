@@ -1,9 +1,26 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from enum import StrEnum
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
+
+
+def _ensure_utc(v: datetime) -> datetime:
+    if v.tzinfo is None:
+        return v.replace(tzinfo=timezone.utc)
+    return v.astimezone(timezone.utc)
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_ensure_utc)]
 
 
 MAX_TIMER_MINUTES = 720
@@ -75,7 +92,7 @@ class HouseholdOut(BaseModel):
     invite_code: str
     timezone: str
     chore_rotation_active: bool = False
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class MemberOut(BaseModel):
@@ -86,8 +103,8 @@ class MemberOut(BaseModel):
     nickname: str
     role: MemberRole
     status: MemberStatus
-    away_until: Optional[datetime] = None
-    created_at: datetime
+    away_until: Optional[UtcDatetime] = None
+    created_at: UtcDatetime
 
 
 class MemberMeOut(MemberOut):
@@ -142,7 +159,7 @@ class ChoreOut(BaseModel):
     effort_weight: int
     completion_type: ChoreCompletionType
     is_active: bool
-    created_at: datetime
+    created_at: UtcDatetime
 
 
 class ChoreAssignmentOut(BaseModel):
@@ -153,7 +170,7 @@ class ChoreAssignmentOut(BaseModel):
     member_id: Optional[uuid.UUID] = None
     week_start_date: date
     status: AssignmentStatus
-    completed_at: Optional[datetime] = None
+    completed_at: Optional[UtcDatetime] = None
     completed_by_member_id: Optional[uuid.UUID] = None
     chore: ChoreOut
     member: Optional[MemberOut] = None
@@ -169,7 +186,7 @@ class ChoreLogOut(BaseModel):
     actor_member_id: Optional[uuid.UUID] = None
     log_type: str = "duty_instance"
     note: Optional[str] = None
-    logged_at: datetime
+    logged_at: UtcDatetime
     actor_member: Optional[MemberOut] = None
 
 
@@ -304,7 +321,7 @@ class ApplianceOut(BaseModel):
     name: str
     type: str
     current_state: str
-    state_updated_at: datetime
+    state_updated_at: UtcDatetime
     updated_by_member_id: Optional[uuid.UUID] = None
     updated_by_member: Optional[MemberOut] = None
 
@@ -317,8 +334,8 @@ class ApplianceOut(BaseModel):
     timer_enabled: bool = False
     default_timer_minutes: Optional[int] = None
     timer_duration_minutes: Optional[int] = None
-    timer_started_at: Optional[datetime] = None
-    timer_ends_at: Optional[datetime] = None
+    timer_started_at: Optional[UtcDatetime] = None
+    timer_ends_at: Optional[UtcDatetime] = None
 
     @computed_field
     @property
@@ -365,7 +382,7 @@ class ApplianceStateLogOut(BaseModel):
     to_state: str
     trigger_source: str
     actor_member_id: Optional[uuid.UUID] = None
-    created_at: datetime
+    created_at: UtcDatetime
     actor_member: Optional[MemberOut] = None
 
 
@@ -398,4 +415,4 @@ class PushSubscriptionOut(BaseModel):
     endpoint: str
     p256dh_key: str
     auth_key: str
-    created_at: datetime
+    created_at: UtcDatetime

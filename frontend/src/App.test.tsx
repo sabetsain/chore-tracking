@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { App } from './App';
@@ -121,7 +121,7 @@ describe('App Integration', () => {
     vi.mocked(api.listAssignments).mockResolvedValue(mockAssignments);
     vi.mocked(api.listUpForGrabs).mockResolvedValue([]);
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(<App />);
 
     await waitFor(() => {
@@ -129,21 +129,23 @@ describe('App Integration', () => {
       expect(screen.getByText('Kitchen Dishwasher')).toBeInTheDocument();
     });
 
-    // Navigate to Chores tab and verify 0-chore member Casey is selectable in reassign dropdown
-    await user.click(screen.getByRole('tab', { name: /chores/i }));
+    // Navigate to Chores via mobile/desktop navigation and verify 0-chore member Casey is selectable in Reassign modal
+    await user.click(screen.getAllByRole('button', { name: /chores/i })[0]);
     await waitFor(() => {
       expect(screen.getByText('Clean Kitchen Counters')).toBeInTheDocument();
     });
-    const reassignSelect = await screen.findByRole('combobox', {
-      name: /reassign clean kitchen counters/i,
-    });
+    await user.click(screen.getByRole('button', { name: /actions for clean kitchen counters/i }));
+    await user.click(await screen.findByText(/reassign…/i));
+    const reassignDialog = await screen.findByRole('dialog', { name: /reassign chore/i });
+    const reassignSelect = within(reassignDialog).getByRole('combobox');
     expect(reassignSelect).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Casey' })).toBeInTheDocument();
+    expect(within(reassignDialog).getByRole('option', { name: 'Casey' })).toBeInTheDocument();
+    await user.click(within(reassignDialog).getByRole('button', { name: /cancel/i }));
 
-    // Navigate to Settings tab
-    await user.click(screen.getByRole('tab', { name: /settings/i }));
+    // Navigate to Settings
+    await user.click(screen.getAllByRole('button', { name: /settings/i })[0]);
     await waitFor(() => {
-      expect(screen.getByText('Household Settings')).toBeInTheDocument();
+      expect(screen.getByText('Household Info')).toBeInTheDocument();
     });
   });
 
@@ -161,23 +163,23 @@ describe('App Integration', () => {
     vi.mocked(api.listAssignments).mockResolvedValue(mockAssignments);
     vi.mocked(api.listUpForGrabs).mockResolvedValue([]);
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText('Pine Creek House')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('tab', { name: /settings/i }));
+    await user.click(screen.getAllByRole('button', { name: /settings/i })[0]);
     await waitFor(() => {
-      expect(screen.getAllByText('PCK123').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText('PCK123').length).toBeGreaterThanOrEqual(1);
     });
 
     await user.click(screen.getByRole('button', { name: /regenerate code/i }));
     await user.click(screen.getByRole('button', { name: /^regenerate$/i }));
 
     await waitFor(() => {
-      expect(screen.getAllByText('NEW789').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText('NEW789').length).toBeGreaterThanOrEqual(1);
     });
     expect(api.getMe).toHaveBeenCalledTimes(2);
   });

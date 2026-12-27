@@ -1,7 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { Check, Plus, Star, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Button,
+  InlineNotification,
+  Modal,
+  NumberInput,
+  RadioButton,
+  RadioButtonGroup,
+  Tag,
+  TextArea,
+  TextInput,
+} from '@carbon/react';
+import { TrashCan } from '@carbon/icons-react';
 import { Chore, ChoreCompletionType } from '../types';
-import { Button, ConfirmDialog, ErrorBanner, FormField, Modal } from './ui';
+import { formatChorePoints } from './ChoreCard';
+import '../styles/chores.scss';
 
 export interface ChoreFormPayload {
   title: string;
@@ -16,6 +28,7 @@ export interface ChoreFormModalProps {
   onClose: () => void;
   onSubmit: (data: ChoreFormPayload) => Promise<void>;
   onDelete?: (choreId: string) => Promise<void>;
+  onRequestDelete?: (chore: Chore) => void;
 }
 
 export function ChoreFormModal({
@@ -24,13 +37,15 @@ export function ChoreFormModal({
   onClose,
   onSubmit,
   onDelete,
+  onRequestDelete,
 }: ChoreFormModalProps) {
   const isEditing = Boolean(chore);
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [effortWeight, setEffortWeight] = useState<number>(2);
-  const [completionType, setCompletionType] = useState<ChoreCompletionType>('single_weekly');
+  const [completionType, setCompletionType] =
+    useState<ChoreCompletionType>('single_weekly');
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -53,9 +68,11 @@ export function ChoreFormModal({
     setConfirmDeleteOpen(false);
   }, [chore, isOpen]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
+  const handleSubmit = async () => {
+    if (!title.trim()) {
+      setError('Chore title is required.');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -95,174 +112,150 @@ export function ChoreFormModal({
     }
   };
 
+  const handleDeleteClick = () => {
+    if (!chore) return;
+    if (onRequestDelete) {
+      onClose();
+      onRequestDelete(chore);
+      return;
+    }
+    setConfirmDeleteOpen(true);
+  };
+
   return (
     <>
       <Modal
-        isOpen={isOpen}
-        onClose={onClose}
-        title={isEditing ? 'Edit Chore' : 'Add New Chore'}
-        subtitle={
-          isEditing
-            ? 'Update chore details and effort weighting on the ledger.'
-            : 'Register a shared household responsibility to the ledger.'
+        open={isOpen}
+        hasScrollingContent
+        modalHeading={isEditing ? 'Edit Chore' : 'Add New Chore'}
+        aria-label={isEditing ? 'Edit Chore' : 'Add New Chore'}
+        primaryButtonText={
+          loading
+            ? isEditing
+              ? 'Saving…'
+              : 'Adding…'
+            : isEditing
+            ? 'Save Changes'
+            : 'Save Chore'
         }
-        size="md"
-        closeLabel={isEditing ? 'Close Edit Chore Modal' : 'Close Add Chore Modal'}
+        secondaryButtonText="Cancel"
+        primaryButtonDisabled={loading || deleting}
+        onRequestClose={onClose}
+        onRequestSubmit={() => void handleSubmit()}
       >
-        <ErrorBanner message={error} className="mb-4" />
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <FormField id="chore-form-title" label="Chore Title" required>
-            <input
-              type="text"
-              required
-              placeholder="e.g. Deep Clean Oven or Water Houseplants"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-canvas-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 rounded-lg text-sm text-ink-navy dark:text-slate-100 placeholder:text-ink-muted dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent-slate transition font-sans"
+        <div className="chores-modal-form">
+          {error && (
+            <InlineNotification
+              kind="error"
+              lowContrast
+              title="Could not save chore"
+              subtitle={error}
+              onCloseButtonClick={() => setError(null)}
             />
-          </FormField>
+          )}
 
-          <FormField
+          <TextInput
+            id="chore-form-title"
+            labelText="Chore Title"
+            placeholder="e.g. Deep Clean Oven or Water Houseplants"
+            size="lg"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+
+          <TextArea
             id="chore-form-description"
-            label="Description"
-            helperText="Optional brief instructions or checklist details for roommates."
-          >
-            <textarea
-              rows={2}
-              placeholder="Brief instructions or checklist details for roommates"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-canvas-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 rounded-lg text-sm text-ink-navy dark:text-slate-100 placeholder:text-ink-muted dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent-slate transition font-sans"
+            labelText="Description (optional)"
+            helperText="Brief instructions or checklist details for roommates."
+            placeholder="Brief instructions or checklist details for roommates"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+
+          <div className="chores-effort-row">
+            <NumberInput
+              id="chore-form-effort"
+              label="Effort Weight (1–5)"
+              min={1}
+              max={5}
+              step={1}
+              size="lg"
+              value={effortWeight}
+              allowEmpty={false}
+              onChange={(_e, state) => {
+                const numeric = Number(state.value);
+                if (!Number.isNaN(numeric)) {
+                  setEffortWeight(Math.min(5, Math.max(1, Math.round(numeric))));
+                }
+              }}
             />
-          </FormField>
-
-          <div>
-            <label className="block text-xs font-semibold text-ink-navy dark:text-slate-200 mb-1.5 font-sans">
-              Effort Weight (1 - 5 Points)
-            </label>
-            <div className="flex items-center gap-2">
-              {[1, 2, 3, 4, 5].map((pts) => {
-                const isSelected = effortWeight === pts;
-                return (
-                  <button
-                    key={pts}
-                    type="button"
-                    onClick={() => setEffortWeight(pts)}
-                    className={`flex-1 py-2 px-1 rounded-lg text-xs font-sans font-bold border transition flex items-center justify-center gap-1 ${
-                      isSelected
-                        ? 'bg-accent-slate text-white border-accent-slate shadow-sm'
-                        : 'bg-canvas-card dark:bg-[#222D42] border-stone-300 dark:border-slate-600 text-ink-graphite dark:text-slate-300 hover:border-accent-slate/50'
-                    }`}
-                  >
-                    <Star
-                      className={`w-3 h-3 ${isSelected ? 'fill-white text-white' : 'text-ink-muted'}`}
-                    />
-                    <span>
-                      {pts} pt{pts > 1 ? 's' : ''}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="chores-effort-preview">
+              <Tag type="cool-gray" size="md" className="chores-tabular">
+                {formatChorePoints(effortWeight)}
+              </Tag>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-ink-navy dark:text-slate-200 mb-1.5 font-sans">
-              Duty Type
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setCompletionType('single_weekly')}
-                className={`p-3 rounded-lg border text-left transition flex flex-col justify-between ${
-                  completionType === 'single_weekly'
-                    ? 'bg-stone-100 dark:bg-slate-800 border-accent-slate ring-1 ring-accent-slate'
-                    : 'bg-canvas-card dark:bg-[#222D42] border-stone-300 dark:border-slate-600 hover:border-accent-slate/50'
-                }`}
-              >
-                <span className="font-sans font-bold text-xs text-ink-navy dark:text-slate-100">
-                  Weekly Check-Off
-                </span>
-                <span className="text-[11px] text-ink-muted dark:text-slate-400 mt-0.5 font-sans leading-tight">
-                  Completed once per weekly rotation cycle.
-                </span>
-              </button>
+          <RadioButtonGroup
+            legendText="Duty Type"
+            name="chore-completion-type"
+            orientation="vertical"
+            valueSelected={completionType}
+            onChange={(value) => {
+              if (value === 'single_weekly' || value === 'continuous_duty') {
+                setCompletionType(value);
+              }
+            }}
+          >
+            <RadioButton
+              id="chore-type-weekly"
+              value="single_weekly"
+              labelText="Weekly Check-Off — Completed once per weekly rotation cycle"
+            />
+            <RadioButton
+              id="chore-type-continuous"
+              value="continuous_duty"
+              labelText="Continuous Duty — Logged as ongoing tally instances (e.g. trash)"
+            />
+          </RadioButtonGroup>
 
-              <button
-                type="button"
-                onClick={() => setCompletionType('continuous_duty')}
-                className={`p-3 rounded-lg border text-left transition flex flex-col justify-between ${
-                  completionType === 'continuous_duty'
-                    ? 'bg-stone-100 dark:bg-slate-800 border-accent-slate ring-1 ring-accent-slate'
-                    : 'bg-canvas-card dark:bg-[#222D42] border-stone-300 dark:border-slate-600 hover:border-accent-slate/50'
-                }`}
-              >
-                <span className="font-sans font-bold text-xs text-ink-navy dark:text-slate-100">
-                  Continuous Duty
-                </span>
-                <span className="text-[11px] text-ink-muted dark:text-slate-400 mt-0.5 font-sans leading-tight">
-                  Logged as ongoing tally instances (e.g. trash).
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {isEditing && onDelete && (
-            <div className="pt-2 border-t border-stone-200 dark:border-slate-700">
+          {isEditing && (onDelete || onRequestDelete) && (
+            <div>
               <Button
-                variant="destructive"
-                size="sm"
-                fullWidth
+                kind="danger--ghost"
+                size="lg"
+                className="chores-btn-full"
                 disabled={deleting || loading}
-                leftIcon={<Trash2 className="w-3.5 h-3.5" />}
-                onClick={() => setConfirmDeleteOpen(true)}
+                renderIcon={TrashCan}
+                onClick={handleDeleteClick}
               >
-                {deleting ? 'Deleting...' : 'Delete Chore from Ledger'}
+                {deleting ? 'Deleting…' : 'Delete Chore'}
               </Button>
             </div>
           )}
-
-          <div className="flex gap-2 pt-2">
-            <Button
-              variant="secondary"
-              className="flex-1"
-              onClick={onClose}
-              disabled={loading || deleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              className="flex-1"
-              loading={loading}
-              disabled={deleting}
-              leftIcon={isEditing ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            >
-              {loading
-                ? isEditing
-                  ? 'Saving...'
-                  : 'Adding...'
-                : isEditing
-                ? 'Save Changes'
-                : 'Save Chore'}
-            </Button>
-          </div>
-        </form>
+        </div>
       </Modal>
 
-      {isEditing && chore && (
-        <ConfirmDialog
-          isOpen={confirmDeleteOpen}
-          onClose={() => setConfirmDeleteOpen(false)}
-          onConfirm={handleConfirmDelete}
-          title="Delete Chore"
-          description={`Are you sure you want to delete "${chore.title}"? This will remove all associated assignments.`}
-          confirmLabel="Delete Chore"
-          destructive
-          loading={deleting}
-        />
+      {isEditing && chore && onDelete && !onRequestDelete && confirmDeleteOpen && (
+        <Modal
+          open
+          danger
+          modalHeading="Delete Chore"
+          aria-label="Delete Chore"
+          primaryButtonText={deleting ? 'Deleting…' : 'Delete Chore'}
+          secondaryButtonText="Cancel"
+          primaryButtonDisabled={deleting}
+          onRequestClose={() => setConfirmDeleteOpen(false)}
+          onRequestSubmit={() => void handleConfirmDelete()}
+          size="sm"
+        >
+          <p>
+            Are you sure you want to delete &ldquo;{chore.title}&rdquo;? This
+            will remove all associated assignments.
+          </p>
+        </Modal>
       )}
     </>
   );

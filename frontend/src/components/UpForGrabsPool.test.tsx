@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { UpForGrabsPool } from './UpForGrabsPool';
-import { ChoreSwapModal } from './ChoreSwapModal';
 import { ToastProvider } from './ui';
 import { api } from '../api/client';
 import { ChoreAssignment, Member } from '../types';
@@ -35,7 +34,7 @@ vi.mock('../api/client', async (importOriginal) => {
   };
 });
 
-describe('UpForGrabsPool & ChoreSwapModal Components', () => {
+describe('UpForGrabsPool Component', () => {
   const currentMember: Member = {
     id: 'm-1',
     household_id: 'h-1',
@@ -93,28 +92,19 @@ describe('UpForGrabsPool & ChoreSwapModal Components', () => {
     },
   ];
 
-  const myAssignments: ChoreAssignment[] = [
-    {
-      id: 'my-1',
-      chore_id: 'c-1',
-      member_id: 'm-1',
-      week_start_date: '2026-08-24',
-      status: 'pending',
-      chore: {
-        id: 'c-1',
-        household_id: 'h-1',
-        title: 'Deep Clean Bathroom',
-        effort_weight: 3,
-        completion_type: 'single_weekly',
-        is_active: true,
-        created_at: new Date().toISOString(),
-      },
-      member: currentMember,
-    },
-  ];
+  const renderPool = (assignments: ChoreAssignment[], onAddChore?: () => void) => {
+    vi.mocked(api.listAssignments).mockResolvedValue(assignments);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(['chores', 'assignments'], assignments);
 
-  const mockOnSwap = vi.fn();
-  const mockOnCloseModal = vi.fn();
+    return render(
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <UpForGrabsPool onAddChore={onAddChore} />
+        </ToastProvider>
+      </QueryClientProvider>
+    );
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -122,79 +112,47 @@ describe('UpForGrabsPool & ChoreSwapModal Components', () => {
 
   it('renders up-for-grabs chores and triggers claim action', async () => {
     const user = userEvent.setup();
-    vi.mocked(api.listAssignments).mockResolvedValue(mockUpForGrabs);
     vi.mocked(api.claimChore).mockResolvedValueOnce({
       ...mockUpForGrabs[0],
       member_id: 'm-1',
       member: currentMember,
     });
 
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    qc.setQueryData(['chores', 'assignments'], mockUpForGrabs);
-
-    render(
-      <QueryClientProvider client={qc}>
-        <ToastProvider>
-          <UpForGrabsPool />
-        </ToastProvider>
-      </QueryClientProvider>
-    );
+    renderPool(mockUpForGrabs);
 
     expect(screen.getByText('Mow the Lawn')).toBeInTheDocument();
     expect(screen.getByText('Clean Kitchen Stovetop')).toBeInTheDocument();
     expect(screen.getByText(/Taylor \(Away\)/i)).toBeInTheDocument();
 
-    const claimButtons = screen.getAllByRole('button', { name: /claim chore|claim/i });
+    const claimButtons = screen.getAllByRole('button', { name: /claim chore/i });
     await user.click(claimButtons[0]);
 
     expect(api.claimChore).toHaveBeenCalledWith('a-open-1');
   });
 
-  it('submits chore swap in ChoreSwapModal', async () => {
+  it('shows "No chores created yet" with Add Chore CTA when household has zero chores', async () => {
     const user = userEvent.setup();
-    mockOnSwap.mockResolvedValueOnce(undefined);
+    const onAddChore = vi.fn();
 
-    const targetAssignment: ChoreAssignment = {
-      id: 'target-1',
-      chore_id: 'c-5',
-      member_id: 'm-3',
-      week_start_date: '2026-08-24',
-      status: 'pending',
-      chore: {
-        id: 'c-5',
-        household_id: 'h-1',
-        title: 'Water Balcony Plants',
-        effort_weight: 1,
-        completion_type: 'single_weekly',
-        is_active: true,
-        created_at: new Date().toISOString(),
+    renderPool([], onAddChore);
+
+    expect(screen.getByText(/no chores created yet/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /add chore/i }));
+    expect(onAddChore).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows "All chores are currently assigned" when chores exist but pool is empty', () => {
+    renderPool([
+      {
+        ...mockUpForGrabs[0],
+        member_id: 'm-1',
+        member: currentMember,
       },
-      member: {
-        id: 'm-3',
-        household_id: 'h-1',
-        nickname: 'Casey',
-        role: 'member',
-        status: 'active',
-        created_at: new Date().toISOString(),
-      },
-    };
+    ]);
 
-    render(
-      <ChoreSwapModal
-        sourceAssignment={myAssignments[0]}
-        availableTargets={[targetAssignment]}
-        onClose={mockOnCloseModal}
-        onSwap={mockOnSwap}
-      />
-    );
-
-    expect(screen.getByRole('dialog', { name: /Swap Chore Assignment/i })).toBeInTheDocument();
-    expect(screen.getByText(/Deep Clean Bathroom/i)).toBeInTheDocument();
-    expect(screen.getByText(/Water Balcony Plants/i)).toBeInTheDocument();
-
-    const swapBtn = screen.getByRole('button', { name: /^confirm swap$/i });
-    await user.click(swapBtn);
-
-    expect(mockOnSwap).toHaveBeenCalledWith('my-1', 'target-1');
+    expect(screen.getByText(/no chores up for grabs/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/all chores are currently assigned to active roommates/i)
+    ).toBeInTheDocument();
   });
 });

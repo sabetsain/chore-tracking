@@ -351,6 +351,21 @@ async def update_appliance(
     )
 
 
+async def delete_appliance(
+    uow: UnitOfWork,
+    household_id: uuid.UUID,
+    appliance_id: uuid.UUID,
+) -> None:
+    appliance = await get_appliance(uow.session, household_id, appliance_id)
+    await uow.session.delete(appliance)
+    uow.record_ws(
+        household_id=household_id,
+        event="APPLIANCE_DELETED",
+        payload={"appliance_id": str(appliance_id)},
+    )
+    await uow.commit()
+
+
 async def get_appliance_history(
     db: AsyncSession,
     household_id: uuid.UUID,

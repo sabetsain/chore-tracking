@@ -5,12 +5,12 @@ import path from 'node:path';
 const frontendRoot = path.resolve(__dirname, '../..');
 
 describe('PWA assets & service worker (Iteration 2)', () => {
-  it('manifest.json uses DESIGN.md Warm Minimalist colors', () => {
+  it('manifest.json uses Carbon v11 UI Shell theme colors', () => {
     const manifestPath = path.join(frontendRoot, 'public/manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
 
-    expect(manifest.theme_color).toBe('#28415C');
-    expect(manifest.background_color).toBe('#F4EFEA');
+    expect(manifest.theme_color).toBe('#161616');
+    expect(manifest.background_color).toBe('#f4f4f4');
   });
 
   it('index.html references /icon.svg and not /vite.svg', () => {

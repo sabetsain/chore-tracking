@@ -114,34 +114,48 @@ describe('ChoreDutyView & Management Components', () => {
     vi.clearAllMocks();
   });
 
-  it('renders Unclaim button when rotation is inactive and clicking it triggers unclaimChore', async () => {
-    const user = userEvent.setup();
+  it('shows Release to pool inside OverflowMenu when rotation is paused and triggers unclaimChore', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     vi.mocked(api.unclaimChore).mockResolvedValueOnce({ ...sampleAssignment, member_id: null });
 
     renderWithProviders(<ChoreDutyView />);
 
-    const unclaimBtn = screen.getByRole('button', { name: /release or unclaim chore/i });
-    expect(unclaimBtn).toBeInTheDocument();
-
-    await user.click(unclaimBtn);
+    await user.click(screen.getByRole('button', { name: /actions for clean microwave/i }));
+    await user.click(screen.getByText(/release to pool/i));
     expect(api.unclaimChore).toHaveBeenCalledWith('a-1');
   });
 
-  it('does NOT render Unclaim button when rotation is active', () => {
+  it('does NOT show Release to pool when rotation is active', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderWithProviders(<ChoreDutyView />, { household: activeHousehold });
 
-    expect(screen.queryByRole('button', { name: /release or unclaim chore/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /actions for clean microwave/i }));
+    expect(screen.queryByText(/release to pool/i)).not.toBeInTheDocument();
   });
 
-  it('renders Edit button on chore cards and opens co-located ChoreFormModal in edit mode', async () => {
-    const user = userEvent.setup();
+  it('opens Edit chore modal from OverflowMenu', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderWithProviders(<ChoreDutyView />);
 
-    const editBtn = screen.getByRole('button', { name: /edit clean microwave/i });
-    await user.click(editBtn);
+    await user.click(screen.getByRole('button', { name: /actions for clean microwave/i }));
+    await user.click(screen.getByText(/edit chore/i));
 
     expect(screen.getByRole('dialog', { name: /edit chore/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/chore title/i)).toHaveValue('Clean Microwave');
+  });
+
+  it('deletes chore via lifted danger confirmation modal in ChoreDutyView', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    vi.mocked(api.deleteChore).mockResolvedValueOnce(undefined);
+
+    renderWithProviders(<ChoreDutyView />);
+
+    await user.click(screen.getByRole('button', { name: /actions for clean microwave/i }));
+    await user.click(screen.getByText(/delete chore/i));
+    expect(screen.getByRole('dialog', { name: /^delete chore$/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^delete chore$/i }));
+    expect(api.deleteChore).toHaveBeenCalledWith('c-1');
   });
 
   it('ChoreFormModal pre-populates, updates chore data, and invokes onSubmit', async () => {
@@ -168,45 +182,21 @@ describe('ChoreDutyView & Management Components', () => {
 
     await user.clear(titleInput);
     await user.type(titleInput, 'Deep Steam Microwave');
-    await user.click(screen.getByRole('button', { name: /4 pts/i }));
-    await user.click(screen.getByRole('button', { name: /continuous duty/i }));
+    await user.click(screen.getByRole('button', { name: /increment number/i }));
+    await user.click(screen.getByRole('radio', { name: /continuous duty/i }));
     await user.click(screen.getByRole('button', { name: /save changes/i }));
 
     expect(mockOnSubmit).toHaveBeenCalledWith({
       title: 'Deep Steam Microwave',
       description: 'Wipe inside with lemon water',
-      effort_weight: 4,
+      effort_weight: 3,
       completion_type: 'continuous_duty',
     });
     expect(mockOnClose).toHaveBeenCalled();
   });
 
-  it('ChoreFormModal confirms via ConfirmDialog and invokes onDelete when Delete is clicked', async () => {
-    const user = userEvent.setup();
-    const mockOnClose = vi.fn();
-    const mockOnSubmit = vi.fn();
-    const mockOnDelete = vi.fn().mockResolvedValueOnce(undefined);
-
-    render(
-      <ChoreFormModal
-        isOpen={true}
-        chore={sampleChore}
-        onClose={mockOnClose}
-        onSubmit={mockOnSubmit}
-        onDelete={mockOnDelete}
-      />
-    );
-
-    await user.click(screen.getByRole('button', { name: /delete chore from ledger/i }));
-    expect(screen.getByRole('dialog', { name: /^delete chore$/i })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /^delete chore$/i }));
-    expect(mockOnDelete).toHaveBeenCalledWith('c-1');
-    expect(mockOnClose).toHaveBeenCalled();
-  });
-
-  it('UpForGrabsPool allows editing and deleting chores via ConfirmDialog', async () => {
-    const user = userEvent.setup();
+  it('UpForGrabsPool allows editing and deleting chores via OverflowMenu', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     const mockOnEditChore = vi.fn();
     vi.mocked(api.deleteChore).mockResolvedValueOnce(undefined);
 
@@ -223,12 +213,14 @@ describe('ChoreDutyView & Management Components', () => {
       assignments: [poolAssignment],
     });
 
-    await user.click(screen.getByRole('button', { name: /edit clean microwave/i }));
+    await user.click(screen.getByRole('button', { name: /actions for clean microwave/i }));
+    await user.click(screen.getByText(/edit chore/i));
     expect(mockOnEditChore).toHaveBeenCalledWith(sampleChore);
 
-    await user.click(screen.getByRole('button', { name: /delete clean microwave/i }));
+    await user.click(screen.getByRole('button', { name: /actions for clean microwave/i }));
+    await user.click(screen.getByText(/delete chore/i));
     expect(screen.getByRole('dialog', { name: /^delete chore$/i })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+    await user.click(screen.getByRole('button', { name: /^delete chore$/i }));
     expect(api.deleteChore).toHaveBeenCalledWith('c-1');
   });
 });

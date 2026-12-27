@@ -1,8 +1,28 @@
+const TZ_DESIGNATOR_RE = /([zZ]|[+-]\d{2}:?\d{2})$/;
+
+export function parseUtcDate(isoString: string): Date {
+  if (!isoString || typeof isoString !== 'string') {
+    return new Date(NaN);
+  }
+  let normalized = isoString.trim().replace(' ', 'T');
+  if (!normalized) {
+    return new Date(NaN);
+  }
+  if (!TZ_DESIGNATOR_RE.test(normalized)) {
+    normalized = `${normalized}Z`;
+  }
+  return new Date(normalized);
+}
+
 export function formatElapsedTime(isoDateString: string): string {
   try {
-    const diffMs = Date.now() - new Date(isoDateString).getTime();
+    const parsed = parseUtcDate(isoDateString);
+    if (Number.isNaN(parsed.getTime())) {
+      return 'recently';
+    }
+    const diffMs = Date.now() - parsed.getTime();
     if (diffMs < 0) return 'just now';
-    
+
     const diffSecs = Math.floor(diffMs / 1000);
     const diffMins = Math.floor(diffSecs / 60);
     const diffHours = Math.floor(diffMins / 60);
@@ -19,7 +39,10 @@ export function formatElapsedTime(isoDateString: string): string {
 
 export function formatDateTime(isoDateString: string): string {
   try {
-    const date = new Date(isoDateString);
+    const date = parseUtcDate(isoDateString);
+    if (Number.isNaN(date.getTime())) {
+      return isoDateString;
+    }
     return date.toLocaleDateString(undefined, {
       month: 'short',
       day: 'numeric',

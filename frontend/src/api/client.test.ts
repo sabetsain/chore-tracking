@@ -69,6 +69,16 @@ describe('api/client', () => {
     expect(result).toBeNull();
   });
 
+  it('deletes an appliance via DELETE /api/v1/appliances/{id}', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const result = await api.deleteAppliance('app-42');
+    expect(result).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/appliances/app-42',
+      expect.objectContaining({ method: 'DELETE' })
+    );
+  });
+
   it('mints single-use WS ticket via POST /api/v1/ws/ticket', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ ticket: 't-xyz', expires_in: 30 }), { status: 200 })

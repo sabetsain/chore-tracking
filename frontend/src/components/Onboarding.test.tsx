@@ -23,22 +23,22 @@ describe('Onboarding Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    document.documentElement.classList.remove('dark', 'cds--g10', 'cds--g100');
   });
 
-  it('renders Join House tab by default and submits join form', async () => {
+  it('renders Join House tab by default with 6-character code placeholder and submits join form', async () => {
     const user = userEvent.setup();
     mockOnJoin.mockResolvedValueOnce(undefined);
 
     renderOnboarding();
 
-    expect(screen.getByRole('tab', { name: /join/i })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/6-letter code/i)).toBeInTheDocument();
-    // Legacy skeuomorphic cover switcher removed per DESIGN.md
-    expect(screen.queryByRole('button', { name: /moleskine/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /join house/i })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('6-character code (e.g. ABC123)')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/6-letter/i)).not.toBeInTheDocument();
 
-    await user.type(screen.getByPlaceholderText(/6-letter code/i), 'ABC123');
-    await user.type(screen.getByPlaceholderText(/your nickname/i), 'Jordan');
-    await user.type(screen.getByPlaceholderText(/4-digit pin/i), '1234');
+    await user.type(screen.getByPlaceholderText('6-character code (e.g. ABC123)'), 'abc123');
+    await user.type(screen.getByLabelText(/your nickname/i), 'Jordan');
+    await user.type(screen.getByLabelText(/4-digit pin/i), '1234');
 
     await user.click(screen.getByRole('button', { name: /join household/i }));
 
@@ -55,13 +55,11 @@ describe('Onboarding Component', () => {
 
     renderOnboarding();
 
-    await user.click(screen.getByRole('tab', { name: /create/i }));
+    await user.click(screen.getByRole('tab', { name: /create house/i }));
 
-    expect(screen.getByPlaceholderText(/house or apartment name/i)).toBeInTheDocument();
-
-    await user.type(screen.getByPlaceholderText(/house or apartment name/i), 'Maple Grove');
-    await user.type(screen.getByPlaceholderText(/your nickname/i), 'Morgan');
-    await user.type(screen.getByPlaceholderText(/4-digit pin/i), '5678');
+    await user.type(screen.getByLabelText(/household name/i), 'Maple Grove');
+    await user.type(screen.getByLabelText(/your nickname/i), 'Morgan');
+    await user.type(screen.getByLabelText(/4-digit pin/i), '5678');
 
     await user.click(screen.getByRole('button', { name: /create household/i }));
 
@@ -74,7 +72,7 @@ describe('Onboarding Component', () => {
     );
   });
 
-  it('switches to Login tab and submits login form', async () => {
+  it('switches to Log In tab with Invite Code ALWAYS required and submits login form', async () => {
     const user = userEvent.setup();
     mockOnLogin.mockResolvedValueOnce(undefined);
 
@@ -82,11 +80,13 @@ describe('Onboarding Component', () => {
 
     await user.click(screen.getByRole('tab', { name: /log in/i }));
 
-    expect(screen.getByPlaceholderText(/your nickname/i)).toBeInTheDocument();
+    const inviteInput = screen.getByPlaceholderText('6-character code (e.g. ABC123)');
+    expect(inviteInput).toBeRequired();
+    expect(screen.queryByText(/invite code \(optional\)/i)).not.toBeInTheDocument();
 
-    await user.type(screen.getByPlaceholderText(/your nickname/i), 'Jordan');
-    await user.type(screen.getByPlaceholderText(/4-digit pin/i), '1234');
-    await user.type(screen.getByPlaceholderText(/6-letter code/i), 'ABC123');
+    await user.type(screen.getByLabelText(/your nickname/i), 'Jordan');
+    await user.type(screen.getByLabelText(/4-digit pin/i), '1234');
+    await user.type(inviteInput, 'ABC123');
 
     await user.click(screen.getByRole('button', { name: /log in to household/i }));
 
@@ -97,18 +97,27 @@ describe('Onboarding Component', () => {
     });
   });
 
-  it('displays error message when join fails', async () => {
+  it('toggles theme via icon-only ghost Button', async () => {
+    const user = userEvent.setup();
+    renderOnboarding();
+
+    const themeBtn = screen.getByRole('button', { name: /toggle dark mode/i });
+    await user.click(themeBtn);
+    expect(document.documentElement.classList.contains('cds--g100')).toBe(true);
+  });
+
+  it('displays error message via Carbon InlineNotification when join fails', async () => {
     const user = userEvent.setup();
     mockOnJoin.mockRejectedValueOnce(new Error('Invalid invite code'));
 
     renderOnboarding();
 
-    await user.type(screen.getByPlaceholderText(/6-letter code/i), 'BAD123');
-    await user.type(screen.getByPlaceholderText(/your nickname/i), 'Jordan');
+    await user.type(screen.getByPlaceholderText('6-character code (e.g. ABC123)'), 'BAD123');
+    await user.type(screen.getByLabelText(/your nickname/i), 'Jordan');
     await user.click(screen.getByRole('button', { name: /join household/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Invalid invite code/i)).toBeInTheDocument();
+      expect(screen.getByText(/invalid invite code/i)).toBeInTheDocument();
     });
   });
 });

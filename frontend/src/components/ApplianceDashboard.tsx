@@ -1,5 +1,16 @@
-import { useState } from 'react';
-import { Plus, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  Button,
+  Column,
+  Grid,
+  InlineNotification,
+  Modal,
+  SkeletonPlaceholder,
+  SkeletonText,
+  Tile,
+} from '@carbon/react';
+import { Add } from '@carbon/icons-react';
 import {
   Appliance,
   ApplianceCreate,
@@ -8,24 +19,48 @@ import {
 import { ApplianceCard } from './ApplianceCard';
 import { AddApplianceModal } from './AddApplianceModal';
 import { formatDateTime } from '../utils/time';
-import { PaperCard } from './stationery/PaperCard';
-import { IdentitySticker } from './stationery/IdentitySticker';
-import { Button, ErrorBanner, Modal, useToast } from './ui';
+import { useToast } from './ui';
 import { useApplianceHistory, useAppliances } from '../hooks/useAppliances';
+import '../styles/appliances.scss';
 
 export function ApplianceDashboard() {
+  const queryClient = useQueryClient();
   const {
     appliances,
+    pendingIds,
+    isLoading,
+    error,
     updateState,
     createAppliance,
     updateAppliance,
     resetAppliance,
+    deleteAppliance,
   } = useAppliances();
   const { showToast } = useToast();
 
   const [selectedAppliance, setSelectedAppliance] = useState<Appliance | null>(null);
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
   const [editingAppliance, setEditingAppliance] = useState<Appliance | null>(null);
+  const [resetTarget, setResetTarget] = useState<Appliance | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Appliance | null>(null);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  useEffect(() => {
+    if (!selectedAppliance && !resetTarget && !deleteTarget) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (selectedAppliance) {
+        setSelectedAppliance(null);
+      } else if (resetTarget && !confirmingReset) {
+        setResetTarget(null);
+      } else if (deleteTarget && !confirmingDelete) {
+        setDeleteTarget(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [selectedAppliance, resetTarget, deleteTarget, confirmingReset, confirmingDelete]);
 
   const {
     data: historyLogs = [],
@@ -57,137 +92,224 @@ export function ApplianceDashboard() {
     handleCloseModal();
   };
 
+  const handleConfirmReset = async () => {
+    if (!resetTarget) return;
+    setConfirmingReset(true);
+    try {
+      await resetAppliance(resetTarget.id);
+      setResetTarget(null);
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to reset appliance cycle',
+        'error'
+      );
+    } finally {
+      setConfirmingReset(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setConfirmingDelete(true);
+    try {
+      await deleteAppliance(deleteTarget.id);
+      setDeleteTarget(null);
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to delete appliance',
+        'error'
+      );
+    } finally {
+      setConfirmingDelete(false);
+    }
+  };
+
+  const handleRetry = () => {
+    queryClient.invalidateQueries({ queryKey: ['appliances'] });
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Top Banner / Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-200/80 dark:border-slate-700/80">
-        <div>
-          <h2 className="text-2xl sm:text-3xl font-sans font-bold text-ink-navy dark:text-slate-100 tracking-tight">
-            Appliance Status
-          </h2>
-          <p className="text-xs text-ink-graphite dark:text-slate-400 font-sans mt-0.5">
-            Real-time status tracking for shared household machinery.
-          </p>
+    <Grid>
+      <Column sm={4} md={8} lg={16}>
+        {/* Page Header */}
+        <div className="chores-appliances-header">
+          <h1 className="chores-appliances-title">Appliances</h1>
+          <Button
+            kind="primary"
+            size="lg"
+            renderIcon={Add}
+            onClick={handleOpenAdd}
+          >
+            Add Appliance
+          </Button>
         </div>
-        <Button
-          variant="primary"
-          size="md"
-          leftIcon={<Plus className="w-4 h-4" />}
-          onClick={handleOpenAdd}
-          className="self-start sm:self-center"
-        >
-          Add Appliance
-        </Button>
-      </div>
 
-      {/* Grid of Appliances */}
-      {appliances.length === 0 ? (
-        <PaperCard variant="card" className="p-8 text-center border-dashed border-2 border-stone-300 dark:border-slate-700 bg-canvas-card">
-          <Sparkles className="w-8 h-8 text-accent-slate mx-auto mb-2 opacity-80" />
-          <p className="text-base font-sans font-bold text-ink-navy dark:text-slate-200">No appliances added yet</p>
-          <p className="text-xs text-ink-muted dark:text-slate-400 mt-1 font-sans">
-            Add a dishwasher, washing machine, dryer, or custom machine to start tracking!
-          </p>
-        </PaperCard>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {appliances.map((app) => (
-            <ApplianceCard
-              key={app.id}
-              appliance={app}
-              onUpdateState={updateState}
-              onViewHistory={setSelectedAppliance}
-              onEdit={handleOpenEdit}
-              onReset={resetAppliance}
-              onError={(msg) => showToast(msg, 'error')}
+        {/* Error state */}
+        {Boolean(error) && (
+          <div className="chores-appliances-error">
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              title="Failed to load appliances"
+              subtitle={error instanceof Error ? error.message : 'Please try again.'}
             />
-          ))}
-        </div>
-      )}
+            <Button kind="tertiary" size="sm" onClick={handleRetry}>
+              Retry
+            </Button>
+          </div>
+        )}
 
-      {/* Activity History Modal */}
-      <Modal
-        isOpen={Boolean(selectedAppliance)}
-        onClose={() => setSelectedAppliance(null)}
-        title="Activity History"
-        subtitle={selectedAppliance?.name}
-        size="md"
-        closeLabel="Close History"
-      >
-        <div className="space-y-2.5 pb-4">
-          {historyError ? (
-            <ErrorBanner
-              message={
-                historyError instanceof Error
-                  ? historyError.message
-                  : 'Failed to load appliance history.'
-              }
-            />
-          ) : loadingHistory ? (
-            <p className="text-center font-sans text-xs text-ink-muted dark:text-slate-400 py-8">
-              Loading history...
+        {/* Loading skeletons */}
+        {isLoading ? (
+          <div className="chores-tile-grid--appliances" aria-label="Loading appliances">
+            {[0, 1, 2].map((i) => (
+              <Tile key={i} className="chores-appliance-skeleton">
+                <SkeletonText heading width="60%" />
+                <SkeletonText width="40%" />
+                <SkeletonPlaceholder style={{ width: '100%', height: '3rem' }} />
+                <SkeletonPlaceholder style={{ width: '100%', height: '3rem' }} />
+              </Tile>
+            ))}
+          </div>
+        ) : appliances.length === 0 ? (
+          <Tile className="chores-appliance-empty">
+            <h2 className="chores-appliance-empty__title">No appliances tracked yet</h2>
+            <p className="chores-appliance-empty__subtitle">
+              Add a dishwasher, washing machine, dryer, or custom appliance to start tracking.
             </p>
-          ) : historyLogs.length === 0 ? (
-            <p className="text-center font-sans text-xs text-ink-muted dark:text-slate-400 py-8">
-              No recent state changes logged.
-            </p>
-          ) : (
-            historyLogs.map((log) => (
-              <div
-                key={log.id}
-                className="p-3 bg-stone-50 dark:bg-[#1A2234] rounded-lg border border-border-stone dark:border-slate-700 flex items-center justify-between text-xs shadow-paper-sm"
-              >
-                <div>
-                  <div className="font-sans font-semibold text-sm text-ink-navy dark:text-slate-100 capitalize">
-                    {log.from_state.replace('_', ' ')} → {log.to_state.replace('_', ' ')}
-                  </div>
-                  <div className="text-ink-muted dark:text-slate-400 font-mono text-[11px] mt-0.5 tabular-nums">
-                    {formatDateTime(log.created_at)}
-                  </div>
-                </div>
+            <Button
+              kind="primary"
+              size="lg"
+              renderIcon={Add}
+              onClick={handleOpenAdd}
+            >
+              Add Appliance
+            </Button>
+          </Tile>
+        ) : (
+          <div className="chores-tile-grid--appliances">
+            {appliances.map((app) => (
+              <ApplianceCard
+                key={app.id}
+                appliance={app}
+                onUpdateState={updateState}
+                onViewHistory={setSelectedAppliance}
+                onEdit={handleOpenEdit}
+                onRequestReset={setResetTarget}
+                onRequestDelete={setDeleteTarget}
+                onError={(msg) => showToast(msg, 'error')}
+                isBusy={pendingIds.has(app.id)}
+              />
+            ))}
+          </div>
+        )}
 
-                <div className="flex items-center gap-1.5 text-right">
-                  {log.actor_member ? (
-                    <>
-                      <IdentitySticker name={log.actor_member.nickname} size="sm" />
-                      <span className="font-sans font-semibold text-xs text-ink-navy dark:text-slate-200">
-                        {log.actor_member.nickname}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="font-sans font-semibold text-xs text-ink-muted dark:text-slate-400">
-                      {log.trigger_source === 'manual' ||
-                      log.trigger_source === 'reset' ||
-                      log.trigger_source === 'config_reset'
+        {/* Activity History Modal (passiveModal) */}
+        {selectedAppliance && (
+          <Modal
+            passiveModal
+            open={Boolean(selectedAppliance)}
+            onRequestClose={() => setSelectedAppliance(null)}
+            modalHeading="Activity History"
+            modalLabel={selectedAppliance.name}
+            size="md"
+          >
+            {historyError ? (
+              <InlineNotification
+                kind="error"
+                lowContrast
+                hideCloseButton
+                title="Failed to load history"
+                subtitle={
+                  historyError instanceof Error
+                    ? historyError.message
+                    : 'Failed to load appliance history.'
+                }
+              />
+            ) : loadingHistory ? (
+              <SkeletonText paragraph lineCount={3} />
+            ) : historyLogs.length === 0 ? (
+              <p className="chores-history-empty">No recent state changes logged.</p>
+            ) : (
+              <div className="chores-history-list">
+                {historyLogs.map((log) => (
+                  <div key={log.id} className="chores-history-row">
+                    <div>
+                      <div className="chores-history-row__transition">
+                        {log.from_state.replace('_', ' ')} → {log.to_state.replace('_', ' ')}
+                      </div>
+                      <div className="chores-history-row__time chores-tabular">
+                        {formatDateTime(log.created_at)}
+                      </div>
+                    </div>
+                    <span className="chores-history-row__actor">
+                      {log.actor_member
+                        ? log.actor_member.nickname
+                        : log.trigger_source === 'manual' ||
+                          log.trigger_source === 'reset' ||
+                          log.trigger_source === 'config_reset'
                         ? 'Former Member'
                         : 'System'}
                     </span>
-                  )}
-                </div>
+                  </div>
+                ))}
               </div>
-            ))
-          )}
-        </div>
+            )}
+          </Modal>
+        )}
 
-        <div className="pt-3 border-t border-border-stone dark:border-slate-600">
-          <Button
-            variant="secondary"
-            fullWidth
-            onClick={() => setSelectedAppliance(null)}
+        {/* Lifted Abort / Reset Cycle Confirmation Modal */}
+        {resetTarget && (
+          <Modal
+            danger
+            open={Boolean(resetTarget)}
+            onRequestClose={() => setResetTarget(null)}
+            onRequestSubmit={handleConfirmReset}
+            modalHeading="Abort / Reset cycle"
+            modalLabel={resetTarget.name}
+            primaryButtonText={confirmingReset ? 'Resetting...' : 'Abort & Reset'}
+            secondaryButtonText="Cancel"
+            primaryButtonDisabled={confirmingReset}
+            size="sm"
           >
-            Close
-          </Button>
-        </div>
-      </Modal>
+            <p className="chores-confirm-copy">
+              Reset <strong>{resetTarget.name}</strong> back to its initial state and cancel any active timer?
+            </p>
+          </Modal>
+        )}
 
-      {/* Guided Add & Edit Appliance Modal */}
-      <AddApplianceModal
-        isOpen={showAddModal}
-        onClose={handleCloseModal}
-        onSave={handleSaveAppliance}
-        appliance={editingAppliance}
-      />
-    </div>
+        {/* Lifted Delete Appliance Confirmation Modal */}
+        {deleteTarget && (
+          <Modal
+            danger
+            open={Boolean(deleteTarget)}
+            onRequestClose={() => setDeleteTarget(null)}
+            onRequestSubmit={handleConfirmDelete}
+            modalHeading="Delete appliance"
+            modalLabel={deleteTarget.name}
+            primaryButtonText={confirmingDelete ? 'Deleting...' : 'Delete appliance'}
+            secondaryButtonText="Cancel"
+            primaryButtonDisabled={confirmingDelete}
+            size="sm"
+          >
+            <p className="chores-confirm-copy">
+              Permanently delete <strong>{deleteTarget.name}</strong> and its activity history? This action cannot be undone.
+            </p>
+          </Modal>
+        )}
+
+        {/* Guided Add & Edit Appliance Modal */}
+        {showAddModal && (
+          <AddApplianceModal
+            isOpen={showAddModal}
+            onClose={handleCloseModal}
+            onSave={handleSaveAppliance}
+            appliance={editingAppliance}
+          />
+        )}
+      </Column>
+    </Grid>
   );
 }
 

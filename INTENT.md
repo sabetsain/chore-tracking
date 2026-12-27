@@ -75,22 +75,22 @@ This application exists to solve **two high-frequency domestic problems exceptio
 
 ## 5. Aesthetic & Experience Intent
 
-The canonical visual and interaction standard is **Warm Minimalist Functionalism** as defined in [`DESIGN.md`](./DESIGN.md):
+The canonical visual and interaction standard is **IBM Carbon Design System v11** as defined in [`DESIGN.md`](./DESIGN.md):
 
-- **Instinctive utility**: Appliance and chore states are readable at a glance (<200ms) on a quiet, anti-glare canvas (`#F4EFEA` warm oatmeal / `#FDFAF6` porcelain in light mode; `#141312` espresso / `#1F1D1A` charcoal in dark mode).
-- **Tonal color equilibrium (60-30-10)**: Dominant warm canvas, charcoal/stone structural neutrals, and restrained Sage Green (`#3E6B52`) & Slate Navy (`#28415C`) accents—explicitly avoiding neon hues, indigo, purple, and orange/terracotta clashes.
+- **Instinctive utility**: Appliance and chore states are readable at a glance (<200ms) on Carbon's strict neutral layer system — **Gray 10 (`g10`)** light mode (`#f4f4f4` canvas / `#ffffff` `layer-01` tiles) and **Gray 100 (`g100`)** dark mode (`#161616` canvas / `#262626` `layer-01` tiles), with explicit `<Layer>` nesting inside `<Tile>`s.
+- **Semantic status discipline**: Color is reserved strictly for semantic state (`Tag`, `ProgressBar`, `InlineNotification`, primary/danger `Button`s) — never decorating idle cards with alarm colors.
 - **Unambiguous affordances**:
-  - **Status Stamps** are *outputs* (inked, bordered state indicators—never disguised as buttons).
-  - **4-State Buttons** are *inputs* (solid, full-width thumb-zone triggers with physical domestic verbs like *"Start Cycle"* and *"Mark Emptied"*).
-  - **Identity Stickers** bring playful, modular community warmth to roommates and chores.
-- **Deliberate sensory feedback**: A single, restrained Web Audio + micro-haptic feedback layer for primary domestic accomplishments, easily muted.
-- **Resolution of historical design drift**: Earlier iterations explored skeuomorphic "paper notebook" and "editorial stationery" metaphors (ruled lines, brass spirals, washi tape, paperclips, Moleskine/kraft onboarding covers, dual audio engines). Those artifacts are **explicitly deprecated**. Remaining legacy surfaces (e.g., `Onboarding.tsx`, aliased `font-serif` usage, duplicate `soundEngine.ts` vs. `soundEffects.ts`) are to be migrated to `DESIGN.md` standards—not extended.
+  - **Carbon `Tag`s** are read-only Sentence-case state *outputs* (never disguised as buttons).
+  - **Full-width `size="lg"` (`48px`) Carbon `Button`s** are primary thumb-zone *inputs* with clear domestic verbs (*"Start Cycle"*, *"Mark Emptied"*, *"Mark Done"*, *"Log Duty"*).
+  - **Progressive disclosure** keeps infrequent actions (`Edit`, `View history`, `Swap`, `Reassign…`, `Abort / Reset cycle`, `Delete`) inside predictable Carbon `OverflowMenu` (`⋮`) controls behind lifted confirmation modals.
+- **Deliberate sensory feedback**: A single, restrained Web Audio + micro-haptic feedback layer (plus optional completion confetti) gated behind Settings `Toggle` controls.
+- **Resolution of historical design drift**: Earlier iterations explored skeuomorphic "paper notebook" and Warm Minimalist stationery metaphors (Tailwind utilities, `roughjs`, `framer-motion`, `lucide-react`, rubber stamps, die-cut stickers, Google Fonts `Plus Jakarta Sans`/`JetBrains Mono`). Those artifacts have been retired in favor of official `@carbon/react`, `@carbon/styles`, `@carbon/icons-react`, and IBM Plex typography.
 
 ---
 
 ## 6. Architectural & Engineering Intent
 
-- **Stack**: FastAPI + async SQLAlchemy 2 + PostgreSQL 16 + Alembic (backend); React + TypeScript + Vite + Tailwind CSS + TanStack Query + Framer Motion (frontend).
+- **Stack**: FastAPI + async SQLAlchemy 2 + PostgreSQL 16 + Alembic (backend); React + TypeScript + Vite + IBM Carbon v11 (`@carbon/react`, `@carbon/styles`, `@carbon/icons-react`) + TanStack Query (frontend).
 - **Deep domain services, thin adapters**: HTTP routers remain thin transport adapters delegating to focused domain services (`household`, `chore`, `appliance`, `push`) with explicit domain exceptions, single-transaction boundaries, and decoupled real-time/push side effects.
 - **Strict cross-stack contract parity**: Backend Pydantic schemas, OpenAPI enums, frontend TypeScript types, and service-worker push handlers must stay in lockstep—no dead endpoints, silent field mismatches, or dual wire payloads.
 - **Spec- and test-driven discipline**: Behavioral changes are specified in `openspec/`, verified via automated backend (`pytest`) and frontend (`vitest`) test suites, and reflected in `graphify-out/`.
@@ -118,7 +118,7 @@ The MVP and Custom Appliance Engine prove the core product loop, but [`docs/arch
 | **Data Integrity & Safety** | Deleting a member hard-deletes their chore assignments (`delete-orphan` vs `SET NULL`) and audit logs; admins can lock out the household; duplicate appliance cycle steps can deadlock transitions. | Member deletion preserves history and returns pending chores to Up-for-Grabs; last-admin/self-delete guarded; appliance steps strictly unique; atomic transactions (`UnitOfWork`). |
 | **Cross-Stack Contracts** | Missing `GET /api/v1/members` breaks reassignment & member admin; missing `duty_instances_count` breaks continuous-duty tallies; broken `sw.js` push action & missing server-side timer-completion push; conflicting `icon`/`type` precedence. | Complete, typed API contracts across backend schemas, frontend hooks, and service worker; reliable server-triggered timer completion notifications. |
 | **Service & Frontend Hygiene** | 858-line `chore_service.py` monolith, 500+ line appliance God components, 17 shallow mutation wrappers, dual audio engines double-firing sounds, and un-cleared query cache on logout. | Cohesive domain modules, unified audio/haptic layer, clean modal primitives with full accessibility (`role="dialog"`, `Escape`, focus trap), and clean session lifecycle. |
-| **Design & Doc Alignment** | Skeuomorphic `Onboarding.tsx`, placeholder PWA icons, indigo manifest theme, and stale IoT webhook docs in `README.md`. | Full `DESIGN.md` Warm Minimalist compliance across every screen and accurate `README.md` / `openspec/` docs. |
+| **Design & Doc Alignment** | Legacy skeuomorphic/stationery UI, placeholder PWA icons, indigo manifest theme, and stale IoT webhook docs in `README.md`. | Full `DESIGN.md` IBM Carbon v11 (`g10`/`g100`) compliance across every screen, `#161616`/`#f4f4f4` PWA manifest, and accurate `README.md` / `openspec/` docs. |
 
 ---
 
@@ -127,6 +127,6 @@ The MVP and Custom Appliance Engine prove the core product loop, but [`docs/arch
 To resolve contradictions found across the repository, the following strategic decisions were explicitly confirmed:
 
 1. **Product Scope**: **Focused domestic utility first** — harden Chores + Appliances per `docs/architecture-review-report.md` before considering any `ROADMAP.md` modules.
-2. **Aesthetic Direction**: **Warm Minimalist Functionalism** (`DESIGN.md`) governs the entire application; legacy skeuomorphic stationery patterns are deprecated.
+2. **Aesthetic Direction**: **IBM Carbon Design System v11 (`g10` / `g100`)** (`DESIGN.md`) governs the entire application; legacy stationery, Tailwind CSS, `roughjs`, `framer-motion`, and `lucide-react` patterns are retired.
 3. **Deployment & Trust Model**: **Self-hosted for a trusted household** (Docker/home-server, zero-friction invite code + nickname/PIN, single-node friendly).
 4. **IoT & Hardware Posture**: **Explicitly deferred / out of current scope** — human-in-the-loop manual confirmation and timers are the intended model; IoT/E-Ink stays non-binding future exploration.

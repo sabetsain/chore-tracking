@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, Share, PlusSquare, X, Smartphone } from 'lucide-react';
+import { Button, Tile } from '@carbon/react';
+import { Add, Close, Download, Mobile, Share } from '@carbon/icons-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -17,14 +18,12 @@ export function PWAInstallPrompt({ onDismiss }: PWAInstallPromptProps) {
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    // Check if already in standalone / installed mode
     const standaloneMode =
       (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia('(display-mode: standalone)').matches
         : false) || (navigator as any).standalone === true;
     setIsStandalone(Boolean(standaloneMode));
 
-    // Check iOS
     const iosDevice =
       /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
     setIsIOS(iosDevice);
@@ -45,7 +44,6 @@ export function PWAInstallPrompt({ onDismiss }: PWAInstallPromptProps) {
     return null;
   }
 
-  // Only render if install prompt event was caught or user is on iOS Safari
   if (!deferredPrompt && !isIOS) {
     return null;
   }
@@ -70,65 +68,77 @@ export function PWAInstallPrompt({ onDismiss }: PWAInstallPromptProps) {
   return (
     <aside
       aria-label="Install Household App"
-      className="bg-accent-slate text-white rounded-2xl p-4 shadow-lg border border-slate-700 mb-6 relative overflow-hidden"
+      style={{ padding: '1rem 1rem 0', maxWidth: '1056px', margin: '0 auto' }}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-[#1E334A] rounded-xl shrink-0 text-slate-200">
-            <Smartphone className="w-5 h-5" />
+      <Tile
+        style={{
+          borderLeft: '3px solid var(--cds-interactive)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.75rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <Mobile size={20} style={{ flexShrink: 0, color: 'var(--cds-interactive)' }} />
+            <div>
+              <h4 style={{ margin: 0, fontSize: '0.875rem', fontWeight: 600, color: 'var(--cds-text-primary)' }}>
+                Install Household App
+              </h4>
+              <p style={{ margin: '0.25rem 0 0', fontSize: '0.75rem', color: 'var(--cds-text-secondary)' }}>
+                Add to your home screen for instant updates and push notifications.
+              </p>
+            </div>
           </div>
-          <div>
-            <h4 className="text-sm font-bold text-white">Install Household App</h4>
-            <p className="text-xs text-slate-300 mt-0.5">
-              Add to your home screen for instant updates and push notifications.
-            </p>
-          </div>
-        </div>
 
-        <button
-          type="button"
-          onClick={handleDismiss}
-          aria-label="Dismiss install prompt"
-          className="text-slate-300 hover:text-white p-1 rounded-lg hover:bg-[#1E334A] transition"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-
-      {deferredPrompt && (
-        <div className="mt-3 flex items-center justify-end gap-2">
-          <button
-            type="button"
+          <Button
+            hasIconOnly
+            kind="ghost"
+            size="sm"
+            renderIcon={Close}
+            iconDescription="Dismiss install prompt"
             onClick={handleDismiss}
-            className="px-3 py-1.5 text-xs text-slate-300 hover:text-white font-medium transition"
-          >
-            Dismiss
-          </button>
-          <button
-            type="button"
-            onClick={handleInstallClick}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-accent-sage hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow transition"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Install App</span>
-          </button>
+          />
         </div>
-      )}
 
-      {!deferredPrompt && isIOS && (
-        <div className="mt-3 pt-3 border-t border-slate-700 text-xs text-slate-100 space-y-1.5">
-          <p className="font-semibold text-white">Add to Home Screen (iOS):</p>
-          <div className="flex items-center gap-2 text-[11px] text-slate-300">
-            <span>1. Tap Share</span>
-            <Share className="w-3.5 h-3.5 text-white inline shrink-0" />
-            <span>in Safari</span>
+        {deferredPrompt && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+            <Button kind="ghost" size="sm" onClick={handleDismiss}>
+              Dismiss
+            </Button>
+            <Button kind="primary" size="sm" renderIcon={Download} onClick={handleInstallClick}>
+              Install App
+            </Button>
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-slate-300">
-            <span>2. Select "Add to Home Screen"</span>
-            <PlusSquare className="w-3.5 h-3.5 text-white inline shrink-0" />
+        )}
+
+        {!deferredPrompt && isIOS && (
+          <div
+            style={{
+              paddingTop: '0.75rem',
+              borderTop: '1px solid var(--cds-border-subtle-01)',
+              fontSize: '0.75rem',
+              color: 'var(--cds-text-secondary)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.375rem',
+            }}
+          >
+            <p style={{ margin: 0, fontWeight: 600, color: 'var(--cds-text-primary)' }}>
+              Add to Home Screen (iOS):
+            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+              <span>1. Tap Share</span>
+              <Share size={14} />
+              <span>in Safari</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+              <span>2. Select &quot;Add to Home Screen&quot;</span>
+              <Add size={14} />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Tile>
     </aside>
   );
 }

@@ -15,6 +15,7 @@ vi.mock('../api/client', async (importOriginal) => {
       ...actual.api,
       listAppliances: vi.fn(),
       updateApplianceState: vi.fn(),
+      deleteAppliance: vi.fn(),
       getApplianceHistory: vi.fn(),
     },
   };
@@ -119,5 +120,39 @@ describe('useAppliances & useApplianceHistory (Iteration 7)', () => {
       expect(result.current.data).toEqual(sampleLogs);
     });
     expect(api.getApplianceHistory).toHaveBeenCalledWith('app-1');
+  });
+
+  it('tracks pendingIds during deleteAppliance and calls api.deleteAppliance', async () => {
+    let resolveFn!: () => void;
+    vi.mocked(api.deleteAppliance).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFn = () => resolve(undefined as unknown as void);
+        })
+    );
+
+    const { result } = renderHook(() => useAppliances(), { wrapper: makeWrapper() });
+
+    await waitFor(() => {
+      expect(result.current.appliances).toHaveLength(1);
+    });
+
+    let promise!: Promise<void>;
+    act(() => {
+      promise = result.current.deleteAppliance('app-1');
+    });
+
+    expect(result.current.pendingIds.has('app-1')).toBe(true);
+
+    await waitFor(() => {
+      expect(api.deleteAppliance).toHaveBeenCalledWith('app-1');
+    });
+
+    await act(async () => {
+      resolveFn();
+      await promise;
+    });
+
+    expect(result.current.pendingIds.has('app-1')).toBe(false);
   });
 });

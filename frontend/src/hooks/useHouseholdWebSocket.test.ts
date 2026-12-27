@@ -322,6 +322,46 @@ describe('useHouseholdWebSocket hook (Iteration 6)', () => {
     expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
   });
 
+  it('removes deleted appliance from cache and clears its history query on APPLIANCE_DELETED', async () => {
+    const app1: Appliance = {
+      id: 'app-1',
+      household_id: 'h-100',
+      name: 'Washer',
+      type: 'washer',
+      current_state: 'empty',
+      state_step_1: 'empty',
+      state_step_2: 'running',
+      state_step_3: 'needs_attention',
+      timer_enabled: true,
+      state_updated_at: new Date().toISOString(),
+    };
+    const app2: Appliance = { ...app1, id: 'app-2', name: 'Dryer', type: 'dryer' };
+
+    queryClient.setQueryData(['appliances'], [app1, app2]);
+    queryClient.setQueryData(['appliances', 'app-1', 'history'], [{ id: 'log-1' }]);
+    vi.spyOn(queryClient, 'removeQueries');
+
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        queryClient,
+      })
+    );
+    await flushPromises();
+    const ws = MockWebSocket.instances[0];
+
+    act(() =>
+      ws.triggerMessage({ event: 'APPLIANCE_DELETED', data: { appliance_id: 'app-1' } })
+    );
+
+    expect(queryClient.getQueryData<Appliance[]>(['appliances'])).toEqual([app2]);
+    expect(queryClient.removeQueries).toHaveBeenCalledWith({
+      queryKey: ['appliances', 'app-1', 'history'],
+    });
+    expect(queryClient.getQueryData(['appliances', 'app-1', 'history'])).toBeUndefined();
+  });
+
   it('patches keyed chore assignments via setQueriesData and invalidates up-for-grabs', async () => {
     const baseAssignment: ChoreAssignment = {
       id: 'asg-1',

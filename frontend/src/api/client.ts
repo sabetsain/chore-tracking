@@ -138,6 +138,11 @@ export const api = {
       method: 'POST',
     }),
 
+  deleteAppliance: (applianceId: string) =>
+    request<void>(`/appliances/${applianceId}`, {
+      method: 'DELETE',
+    }),
+
   updateApplianceState: (
     applianceId: string,
     toState: ApplianceState,

@@ -59,11 +59,12 @@ describe('ChoreCard Component', () => {
       created_at: new Date().toISOString(),
     },
     member: currentMember,
-    duty_instances_count: 2,
+    duty_instances_count: 1,
   };
 
   const mockOnComplete = vi.fn();
   const mockOnUncomplete = vi.fn();
+  const mockOnQuickLogDuty = vi.fn();
   const mockOnLogDuty = vi.fn();
   const mockOnUnclaim = vi.fn();
   const mockOnClaim = vi.fn();
@@ -77,7 +78,7 @@ describe('ChoreCard Component', () => {
   });
 
   describe('mine variant', () => {
-    it('renders chore card with title, points, description, and identity sticker', () => {
+    it('renders Carbon tile with title, description, plural pts tag, member tag, and no checkbox', () => {
       render(
         <ChoreCard
           variant="mine"
@@ -93,35 +94,29 @@ describe('ChoreCard Component', () => {
       expect(screen.getByText('Deep Clean Bathroom')).toBeInTheDocument();
       expect(screen.getByText('Scrub tub, sink, and tiles')).toBeInTheDocument();
       expect(screen.getByText('3 pts')).toBeInTheDocument();
-      expect(screen.getByRole('img', { name: /Alex's sticker/i })).toBeInTheDocument();
-      expect(screen.getByText('Weekly check-off')).toBeInTheDocument();
+      expect(screen.getByText('Alex')).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     });
 
-    it('handles Mark Done click and calls onComplete', async () => {
-      const user = userEvent.setup();
-      mockOnComplete.mockResolvedValueOnce(undefined);
-
+    it('renders singular "1 pt" for effort weight 1', () => {
       render(
         <ChoreCard
           variant="mine"
-          assignment={singleWeeklyChoreAssignment}
+          assignment={continuousChoreAssignment}
           currentMember={currentMember}
-          onComplete={mockOnComplete}
+          onQuickLogDuty={mockOnQuickLogDuty}
+          onLogDuty={mockOnLogDuty}
         />
       );
 
-      const markDoneBtn = screen.getByRole('button', { name: /mark done/i });
-      expect(markDoneBtn.className).toContain('min-h-[44px]');
-      expect(markDoneBtn.className).toContain('bg-accent-sage');
-
-      await user.click(markDoneBtn);
-
-      expect(mockOnComplete).toHaveBeenCalledWith('asg-1');
+      expect(screen.getByText('1 pt')).toBeInTheDocument();
+      expect(screen.queryByText('1 pts')).not.toBeInTheDocument();
     });
 
-    it('handles checkbox toggle for completion and uncompletion', async () => {
+    it('handles Mark Done and Undo with Completed tag on single_weekly chores', async () => {
       const user = userEvent.setup();
       mockOnComplete.mockResolvedValueOnce(undefined);
+      mockOnUncomplete.mockResolvedValueOnce(undefined);
 
       const { rerender } = render(
         <ChoreCard
@@ -133,61 +128,63 @@ describe('ChoreCard Component', () => {
         />
       );
 
-      const checkbox = screen.getByRole('checkbox', { name: /Deep Clean Bathroom/i });
-      expect(checkbox).not.toBeChecked();
-
-      await user.click(checkbox);
+      const markDoneBtn = screen.getByRole('button', { name: /mark done/i });
+      expect(markDoneBtn.className).toContain('chores-btn-full');
+      await user.click(markDoneBtn);
       expect(mockOnComplete).toHaveBeenCalledWith('asg-1');
-
-      // Rerender as completed
-      const completedAssignment: ChoreAssignment = {
-        ...singleWeeklyChoreAssignment,
-        status: 'completed',
-        completed_at: new Date().toISOString(),
-      };
 
       rerender(
         <ChoreCard
           variant="mine"
-          assignment={completedAssignment}
+          assignment={{
+            ...singleWeeklyChoreAssignment,
+            status: 'completed',
+            completed_at: new Date().toISOString(),
+          }}
           currentMember={currentMember}
           onComplete={mockOnComplete}
           onUncomplete={mockOnUncomplete}
         />
       );
 
-      const checkedCheckbox = screen.getByRole('checkbox', { name: /Deep Clean Bathroom/i });
-      expect(checkedCheckbox).toBeChecked();
+      expect(screen.getByText('Completed')).toBeInTheDocument();
+      const title = screen.getByText('Deep Clean Bathroom');
+      expect(title.className).toContain('chores-tile__title--completed');
 
-      // Click Undo button
-      const undoBtn = screen.getByRole('button', { name: /undo chore completion/i });
-      expect(undoBtn.className).toContain('min-h-[44px]');
+      const undoBtn = screen.getByRole('button', { name: /^undo$/i });
       await user.click(undoBtn);
       expect(mockOnUncomplete).toHaveBeenCalledWith('asg-1');
     });
 
-    it('handles continuous_duty log duty button', async () => {
+    it('renders continuous_duty with geometric tally, no checkbox, 1-tap Log Duty and Log with note', async () => {
       const user = userEvent.setup();
+      mockOnQuickLogDuty.mockResolvedValueOnce(undefined);
 
       render(
         <ChoreCard
           variant="mine"
           assignment={continuousChoreAssignment}
           currentMember={currentMember}
+          onQuickLogDuty={mockOnQuickLogDuty}
           onLogDuty={mockOnLogDuty}
         />
       );
 
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
       expect(screen.getByText('Continuous duty')).toBeInTheDocument();
-      const logBtn = screen.getByRole('button', { name: /^log duty$/i });
-      expect(logBtn.className).toContain('min-h-[44px]');
+      expect(screen.getByText('1 instance')).toBeInTheDocument();
 
-      await user.click(logBtn);
+      const quickLogBtn = screen.getByRole('button', { name: /^log duty$/i });
+      await user.click(quickLogBtn);
+      expect(mockOnQuickLogDuty).toHaveBeenCalledWith('asg-2');
+
+      const logNoteBtn = screen.getByRole('button', { name: /log with note/i });
+      await user.click(logNoteBtn);
       expect(mockOnLogDuty).toHaveBeenCalledWith(continuousChoreAssignment);
     });
 
-    it('handles release/unclaim action when rotation is paused', async () => {
-      const user = userEvent.setup();
+    it('exposes Swap, Reassign…, Release to pool, Edit chore, and Delete chore inside OverflowMenu', async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
       mockOnUnclaim.mockResolvedValueOnce(undefined);
 
       render(
@@ -195,94 +192,72 @@ describe('ChoreCard Component', () => {
           variant="mine"
           assignment={singleWeeklyChoreAssignment}
           currentMember={currentMember}
-          isRotationActive={false}
-          onUnclaim={mockOnUnclaim}
-        />
-      );
-
-      const unclaimBtn = screen.getByRole('button', { name: /release or unclaim chore/i });
-      expect(unclaimBtn.className).toContain('min-h-[44px]');
-
-      await user.click(unclaimBtn);
-      expect(mockOnUnclaim).toHaveBeenCalledWith('asg-1');
-    });
-
-    it('does not render release/unclaim button when rotation is active', () => {
-      render(
-        <ChoreCard
-          variant="mine"
-          assignment={singleWeeklyChoreAssignment}
-          currentMember={currentMember}
-          isRotationActive={true}
-          onUnclaim={mockOnUnclaim}
-        />
-      );
-
-      expect(screen.queryByRole('button', { name: /release or unclaim chore/i })).not.toBeInTheDocument();
-    });
-
-    it('handles swap button click', async () => {
-      const user = userEvent.setup();
-
-      render(
-        <ChoreCard
-          variant="mine"
-          assignment={singleWeeklyChoreAssignment}
-          currentMember={currentMember}
-          onSwap={mockOnSwap}
-        />
-      );
-
-      const swapBtn = screen.getByRole('button', { name: /swap chore/i });
-      expect(swapBtn.className).toContain('min-h-[44px]');
-
-      await user.click(swapBtn);
-      expect(mockOnSwap).toHaveBeenCalledWith(singleWeeklyChoreAssignment);
-    });
-
-    it('handles reassignment select dropdown change', async () => {
-      const user = userEvent.setup();
-      mockOnReassign.mockResolvedValueOnce(undefined);
-
-      render(
-        <ChoreCard
-          variant="mine"
-          assignment={singleWeeklyChoreAssignment}
-          currentMember={currentMember}
           allMembers={[currentMember, otherMember]}
+          isRotationActive={false}
+          onSwap={mockOnSwap}
           onReassign={mockOnReassign}
-        />
-      );
-
-      const select = screen.getByRole('combobox', { name: /reassign deep clean bathroom/i });
-      await user.selectOptions(select, 'm-2');
-
-      expect(mockOnReassign).toHaveBeenCalledWith('asg-1', 'm-2');
-    });
-
-    it('handles edit and delete actions via ConfirmDialog', async () => {
-      const user = userEvent.setup();
-      mockOnDelete.mockResolvedValueOnce(undefined);
-
-      render(
-        <ChoreCard
-          variant="mine"
-          assignment={singleWeeklyChoreAssignment}
-          currentMember={currentMember}
+          onUnclaim={mockOnUnclaim}
           onEdit={mockOnEdit}
           onDelete={mockOnDelete}
         />
       );
 
-      const editBtn = screen.getByRole('button', { name: /edit deep clean bathroom/i });
-      await user.click(editBtn);
+      await user.click(
+        screen.getByRole('button', { name: /actions for deep clean bathroom/i })
+      );
+      await user.click(screen.getByText(/^swap$/i));
+      expect(mockOnSwap).toHaveBeenCalledWith(singleWeeklyChoreAssignment);
+
+      await user.click(
+        screen.getByRole('button', { name: /actions for deep clean bathroom/i })
+      );
+      await user.click(screen.getByText(/reassign…/i));
+      expect(mockOnReassign).toHaveBeenCalledWith(singleWeeklyChoreAssignment);
+
+      await user.click(
+        screen.getByRole('button', { name: /actions for deep clean bathroom/i })
+      );
+      await user.click(screen.getByText(/release to pool/i));
+      expect(mockOnUnclaim).toHaveBeenCalledWith('asg-1');
+
+      await user.click(
+        screen.getByRole('button', { name: /actions for deep clean bathroom/i })
+      );
+      await user.click(screen.getByText(/edit chore/i));
       expect(mockOnEdit).toHaveBeenCalledWith(singleWeeklyChoreAssignment.chore);
 
-      const deleteBtn = screen.getByRole('button', { name: /delete deep clean bathroom/i });
-      await user.click(deleteBtn);
-      expect(screen.getByRole('dialog', { name: /^delete chore$/i })).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /^delete$/i }));
-      expect(mockOnDelete).toHaveBeenCalledWith('ch-1');
+      await user.click(
+        screen.getByRole('button', { name: /actions for deep clean bathroom/i })
+      );
+      await user.click(screen.getByText(/delete chore/i));
+      expect(mockOnDelete).toHaveBeenCalledWith(singleWeeklyChoreAssignment.chore);
+    });
+
+    it('hides Release to pool when rotation is active and hides Reassign… when no other active member exists', async () => {
+      const user = userEvent.setup();
+
+      render(
+        <ChoreCard
+          variant="mine"
+          assignment={singleWeeklyChoreAssignment}
+          currentMember={currentMember}
+          allMembers={[currentMember]}
+          isRotationActive={true}
+          onReassign={mockOnReassign}
+          onUnclaim={mockOnUnclaim}
+          onEdit={mockOnEdit}
+        />
+      );
+
+      await user.click(
+        screen.getByRole('button', { name: /actions for deep clean bathroom/i })
+      );
+      expect(
+        screen.queryByRole('menuitem', { name: /release to pool/i })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('menuitem', { name: /reassign/i })
+      ).not.toBeInTheDocument();
     });
   });
 
@@ -294,52 +269,51 @@ describe('ChoreCard Component', () => {
       member: otherMember,
     };
 
-    it('renders read-only status with disabled checkbox', async () => {
-      const user = userEvent.setup();
-
+    it('renders passive weekly roommate tile without checkbox or primary button', () => {
       render(
         <ChoreCard
           variant="roommate"
           assignment={roommateAssignment}
           currentMember={currentMember}
           allMembers={[currentMember, otherMember]}
-          onComplete={mockOnComplete}
           onEdit={mockOnEdit}
           onDelete={mockOnDelete}
         />
       );
 
-      const checkbox = screen.getByRole('checkbox', { name: /Deep Clean Bathroom/i });
-      expect(checkbox).toBeDisabled();
-
-      await user.click(checkbox);
-      expect(mockOnComplete).not.toHaveBeenCalled();
-
-      expect(screen.getByRole('img', { name: /Sam's sticker/i })).toBeInTheDocument();
+      expect(screen.getByText('Sam')).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /mark done/i })).not.toBeInTheDocument();
     });
 
-    it('supports edit and delete buttons on roommate cards', async () => {
+    it('renders identical Log Duty and Log with note buttons on continuous_duty roommate tile', async () => {
       const user = userEvent.setup();
-      mockOnDelete.mockResolvedValueOnce(undefined);
+      mockOnQuickLogDuty.mockResolvedValueOnce(undefined);
+
+      const roommateContinuous: ChoreAssignment = {
+        ...continuousChoreAssignment,
+        id: 'asg-rc',
+        member_id: 'm-2',
+        member: otherMember,
+        duty_instances_count: 3,
+      };
 
       render(
         <ChoreCard
           variant="roommate"
-          assignment={roommateAssignment}
+          assignment={roommateContinuous}
           currentMember={currentMember}
-          onEdit={mockOnEdit}
-          onDelete={mockOnDelete}
+          onQuickLogDuty={mockOnQuickLogDuty}
+          onLogDuty={mockOnLogDuty}
         />
       );
 
-      const editBtn = screen.getByRole('button', { name: /edit deep clean bathroom/i });
-      await user.click(editBtn);
-      expect(mockOnEdit).toHaveBeenCalledWith(roommateAssignment.chore);
+      expect(screen.getByText('3 instances')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /^log duty$/i }));
+      expect(mockOnQuickLogDuty).toHaveBeenCalledWith('asg-rc');
 
-      const deleteBtn = screen.getByRole('button', { name: /delete deep clean bathroom/i });
-      await user.click(deleteBtn);
-      await user.click(screen.getByRole('button', { name: /^delete$/i }));
-      expect(mockOnDelete).toHaveBeenCalledWith('ch-1');
+      await user.click(screen.getByRole('button', { name: /log with note/i }));
+      expect(mockOnLogDuty).toHaveBeenCalledWith(roommateContinuous);
     });
   });
 
@@ -363,7 +337,7 @@ describe('ChoreCard Component', () => {
       member: null,
     };
 
-    it('renders pool chore with Unassigned badge and Claim button', async () => {
+    it('renders Unassigned tag and Claim Chore button', async () => {
       const user = userEvent.setup();
       mockOnClaim.mockResolvedValueOnce(undefined);
 
@@ -381,29 +355,26 @@ describe('ChoreCard Component', () => {
       expect(screen.getByText('Unassigned')).toBeInTheDocument();
 
       const claimBtn = screen.getByRole('button', { name: /claim chore/i });
-      expect(claimBtn.className).toContain('min-h-[44px]');
+      expect(claimBtn.className).toContain('chores-btn-full');
 
       await user.click(claimBtn);
-
       expect(mockOnClaim).toHaveBeenCalledWith('asg-pool-1');
     });
 
-    it('renders Away badge when chore belongs to an away roommate', () => {
-      const awayAssignment: ChoreAssignment = {
-        ...poolAssignment,
-        member_id: 'm-2',
-        member: { ...otherMember, status: 'away' },
-      };
-
+    it('renders Away tag when chore belongs to an away roommate', () => {
       render(
         <ChoreCard
           variant="pool"
-          assignment={awayAssignment}
+          assignment={{
+            ...poolAssignment,
+            member_id: 'm-2',
+            member: { ...otherMember, status: 'away' },
+          }}
           onClaim={mockOnClaim}
         />
       );
 
-      expect(screen.getByText(/Sam \(Away\)/i)).toBeInTheDocument();
+      expect(screen.getByText('Sam (Away)')).toBeInTheDocument();
     });
   });
 });

@@ -1,0 +1,97 @@
+@use '@carbon/styles/scss/config' with (
+  $use-flexbox-grid: true,
+  $font-path: '@ibm/plex'
+);
+@use '@carbon/styles';
+@use '@carbon/styles/scss/zone';
+
+:root {
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--cds-background);
+  color: var(--cds-text-primary);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+/* Carbon Button full-width helper (Carbon Button has no fullWidth prop) */
+.chores-btn-full {
+  width: 100%;
+  max-width: 100%;
+}
+
+/* Tabular numerals for timers, elapsed times, and counts */
+.chores-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Flush CSS Grid tile tracks inside Carbon <Column sm={4} md={8} lg={16}> */
+.chores-tile-grid--appliances,
+.chores-tile-grid--chores {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+  width: 100%;
+}
+
+@media (min-width: 672px) {
+  .chores-tile-grid--appliances,
+  .chores-tile-grid--chores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1056px) {
+  .chores-tile-grid--appliances {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Mobile bottom bar safe-area main content clearance */
+.chores-main-content {
+  padding-top: 48px;
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 672px) {
+  .chores-main-content {
+    padding-bottom: 2rem;
+  }
+}
+
+/* ToastNotification positioning (mobile below 48px Header, desktop bottom-right) */
+.chores-toast-container {
+  position: fixed;
+  top: 56px;
+  left: 16px;
+  right: 16px;
+  z-index: 9500;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.chores-toast-container > * {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 100%;
+}
+
+@media (min-width: 672px) {
+  .chores-toast-container {
+    top: auto;
+    left: auto;
+    right: 24px;
+    bottom: 24px;
+    width: auto;
+    max-width: 24rem;
+  }
+}

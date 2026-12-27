@@ -1,155 +1,259 @@
+import { useEffect, useState } from 'react';
 import {
-  Home,
-  Copy,
-  Check,
-  User,
-  Moon,
-  Sparkles,
-  ListTodo,
+  Button,
+  CodeSnippet,
+  Header as CarbonHeader,
+  HeaderGlobalAction,
+  HeaderGlobalBar,
+  HeaderMenuItem,
+  HeaderName,
+  HeaderNavigation,
+  HeaderPanel,
+  Layer,
+  Tag,
+  Toggle,
+} from '@carbon/react';
+import {
+  Asleep,
+  Cube,
+  Light,
+  Logout,
   Settings as SettingsIcon,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+  TaskComplete,
+  UserAvatar,
+  VolumeMute,
+  VolumeUp,
+} from '@carbon/icons-react';
 import { Household, Member } from '../types';
-import { NotebookTab } from './stationery/NotebookTab';
 import { useAudio } from '../context/AudioContext';
+import { useTheme } from '../context/ThemeContext';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
+import '../styles/shell.scss';
 
 export type NavTab = 'appliances' | 'chores' | 'settings';
 
-interface HeaderProps {
+export interface HeaderProps {
   household: Household;
   member: Member;
   activeTab: NavTab;
   onTabChange: (tab: NavTab) => void;
+  onToggleAway?: (status: 'active' | 'away') => Promise<void> | void;
+  onLogout?: () => void;
+  kioskActive?: boolean;
 }
 
-export function Header({ household, member, activeTab, onTabChange }: HeaderProps) {
-  const { copied, copy } = useCopyToClipboard(2000);
-  const { enabled: audioEnabled, toggle: toggleAudio } = useAudio();
-  const isMuted = !audioEnabled;
+const NAV_ITEMS: Array<{ id: NavTab; label: string; Icon: typeof Cube }> = [
+  { id: 'appliances', label: 'Appliances', Icon: Cube },
+  { id: 'chores', label: 'Chores', Icon: TaskComplete },
+  { id: 'settings', label: 'Settings', Icon: SettingsIcon },
+];
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const tabs: NavTab[] = ['appliances', 'chores', 'settings'];
-    const currentIndex = tabs.indexOf(activeTab);
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      onTabChange(tabs[(currentIndex + 1) % tabs.length]);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      onTabChange(tabs[(currentIndex - 1 + tabs.length) % tabs.length]);
+export function Header({
+  household,
+  member,
+  activeTab,
+  onTabChange,
+  onToggleAway,
+  onLogout,
+  kioskActive = false,
+}: HeaderProps) {
+  const { copy } = useCopyToClipboard(2000);
+  const { enabled: audioEnabled, toggle: toggleAudio } = useAudio();
+  const { isDark, toggleTheme } = useTheme();
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [togglingAway, setTogglingAway] = useState(false);
+
+  const isMuted = !audioEnabled;
+  const isAway = member.status === 'away';
+
+  useEffect(() => {
+    if (!panelOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPanelOpen(false);
+      }
+    };
+
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        !target.closest('.chores-account-panel') &&
+        !target.closest('.chores-account-action')
+      ) {
+        setPanelOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [panelOpen]);
+
+  const handleToggleAway = async (checked: boolean) => {
+    if (!onToggleAway || togglingAway) return;
+    setTogglingAway(true);
+    try {
+      await onToggleAway(checked ? 'away' : 'active');
+    } finally {
+      setTogglingAway(false);
     }
   };
 
+  const handleLogout = () => {
+    setPanelOpen(false);
+    onLogout?.();
+  };
+
   return (
-    <header className="w-full z-30">
-      <div className="bg-canvas-card dark:bg-canvas-card rounded-2xl border border-border-stone dark:border-[#252D37] px-5 py-4 sm:px-7 sm:py-5 shadow-sm flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          {/* Household Branding & Title */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-accent-slate text-white flex items-center justify-center shadow-sm shrink-0 border border-slate-700/20">
-              <Home className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-sans font-bold text-ink-navy dark:text-slate-100 truncate tracking-tight">
-                {household.name}
-              </h1>
-              <div className="flex items-center gap-2 text-xs text-ink-graphite dark:text-slate-400 mt-0.5 font-sans">
-                <span className="text-xs opacity-75 font-medium">Invite Code:</span>
-                <button
-                  type="button"
-                  onClick={() => void copy(household.invite_code)}
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-stone-100 dark:bg-[#222D42] hover:bg-stone-200/70 dark:hover:bg-[#2C3952] text-ink-navy dark:text-slate-200 font-mono text-xs font-semibold border border-stone-200/80 dark:border-slate-700 shadow-paper-sm transition-all active:scale-95"
-                  title="Click to copy invite code"
-                  aria-label={`Invite code ${household.invite_code}`}
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-accent-sage" />
-                      <span className="text-accent-sage font-bold">Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="tabular-nums tracking-wide">{household.invite_code}</span>
-                      <Copy className="w-3.5 h-3.5 text-ink-muted" />
-                    </>
-                  )}
-                </button>
+    <>
+      <CarbonHeader aria-label={household.name} className="chores-header cds--g100">
+        <HeaderName
+          href="#appliances"
+          prefix=""
+          onClick={(e) => {
+            e.preventDefault();
+            onTabChange('appliances');
+          }}
+        >
+          {household.name}
+        </HeaderName>
+
+        <HeaderNavigation aria-label="Header navigation" className="chores-header-nav">
+          {NAV_ITEMS.map(({ id, label }) => (
+            <HeaderMenuItem
+              key={id}
+              href={`#${id}`}
+              isActive={activeTab === id}
+              onClick={(e) => {
+                e.preventDefault();
+                onTabChange(id);
+              }}
+            >
+              {label}
+            </HeaderMenuItem>
+          ))}
+        </HeaderNavigation>
+
+        <HeaderGlobalBar>
+          <HeaderGlobalAction
+            aria-label={isMuted ? 'Unmute audio feedback' : 'Mute audio feedback'}
+            tooltipAlignment="end"
+            className="chores-desktop-audio"
+            onClick={toggleAudio}
+          >
+            {isMuted ? <VolumeMute size={20} /> : <VolumeUp size={20} />}
+          </HeaderGlobalAction>
+
+          <HeaderGlobalAction
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            tooltipAlignment="end"
+            onClick={toggleTheme}
+          >
+            {isDark ? <Light size={20} /> : <Asleep size={20} />}
+          </HeaderGlobalAction>
+
+          <HeaderGlobalAction
+            aria-label="Account and household"
+            aria-expanded={panelOpen}
+            isActive={panelOpen}
+            tooltipAlignment="end"
+            className="chores-account-action"
+            onClick={() => setPanelOpen((prev) => !prev)}
+          >
+            <UserAvatar size={20} />
+          </HeaderGlobalAction>
+        </HeaderGlobalBar>
+
+        <HeaderPanel
+          aria-label="Account and household menu"
+          expanded={panelOpen}
+          className={`chores-account-panel ${isDark ? 'cds--g100' : 'cds--g10'}`}
+        >
+          <div className="chores-account-panel__body">
+            <div className="chores-account-panel__identity">
+              <p className="chores-account-panel__name">{member.nickname}</p>
+              <div className="chores-account-panel__tags">
+                {member.role === 'admin' && (
+                  <Tag type="blue" size="sm">
+                    Admin
+                  </Tag>
+                )}
+                {isAway && (
+                  <Tag type="purple" size="sm">
+                    Away
+                  </Tag>
+                )}
+                {kioskActive && (
+                  <Tag type="teal" size="sm">
+                    Kiosk active
+                  </Tag>
+                )}
               </div>
             </div>
-          </div>
 
-          {/* Controls: Audio Mute Toggle, Member Badge & Away Mode Pill */}
-          <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-center">
-            <button
-              type="button"
-              onClick={toggleAudio}
-              className="p-2 rounded-lg bg-stone-100 dark:bg-[#222D42] border border-stone-200/80 dark:border-slate-700 text-ink-navy dark:text-slate-200 hover:bg-stone-200/70 dark:hover:bg-slate-700 shadow-paper-sm transition-all active:scale-95 flex items-center justify-center"
-              title={isMuted ? 'Unmute audio feedback' : 'Mute audio feedback'}
-              aria-label={isMuted ? 'Unmute audio feedback' : 'Mute audio feedback'}
-            >
-              {isMuted ? (
-                <VolumeX className="w-4 h-4 text-accent-crimson dark:text-rose-400" />
-              ) : (
-                <Volume2 className="w-4 h-4 text-ink-graphite dark:text-slate-300" />
-              )}
-            </button>
-
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-stone-100 dark:bg-[#222D42] border border-stone-200/80 dark:border-slate-700 text-xs font-semibold text-ink-navy dark:text-slate-200 shadow-paper-sm">
-              <User className="w-3.5 h-3.5 text-ink-graphite dark:text-slate-400" />
-              <span className="font-sans font-semibold text-sm leading-none">{member.nickname}</span>
-              {member.role === 'admin' && (
-                <span className="px-1.5 py-0.5 text-[10px] uppercase font-mono font-bold tracking-wider bg-stone-200/70 dark:bg-slate-800 text-accent-slate dark:text-slate-300 rounded border border-border-stone dark:border-slate-600">
-                  Admin
-                </span>
-              )}
+            <div className="chores-account-panel__section">
+              <span className="chores-account-panel__label">Invite code</span>
+              <Layer>
+                <CodeSnippet
+                  type="inline"
+                  feedback="Copied!"
+                  aria-label={`Copy invite code ${household.invite_code}`}
+                  onClick={() => void copy(household.invite_code)}
+                >
+                  {household.invite_code}
+                </CodeSnippet>
+              </Layer>
             </div>
 
-            {member.status === 'away' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-800/80 border border-border-stone dark:border-slate-700 text-accent-slate dark:text-slate-300 text-xs font-sans font-semibold shadow-sm">
-                <Moon className="w-3.5 h-3.5 text-accent-slate dark:text-slate-400" />
-                Away
-              </span>
-            )}
-          </div>
-        </div>
+            <div className="chores-account-panel__section">
+              <Toggle
+                id="header-away-toggle"
+                labelText="Away mode"
+                labelA="Active"
+                labelB="Away"
+                toggled={isAway}
+                disabled={togglingAway || !onToggleAway}
+                onToggle={(checked) => void handleToggleAway(checked)}
+              />
+            </div>
 
-        {/* Clean Tactile Segmented Tab Bar */}
-        <nav
-          role="tablist"
-          aria-label="Notebook Sections"
-          onKeyDown={handleKeyDown}
-          className="flex items-center gap-1.5 p-1 bg-stone-100/80 dark:bg-[#181F2C] rounded-xl border border-border-stone/80 dark:border-[#252D37]"
-        >
-          <NotebookTab
-            id="tab-appliances"
-            controls="panel-appliances"
-            label="Appliances"
-            icon={Sparkles}
-            isActive={activeTab === 'appliances'}
-            onClick={() => onTabChange('appliances')}
-            className="flex-1 sm:flex-initial"
-          />
-          <NotebookTab
-            id="tab-chores"
-            controls="panel-chores"
-            label="Chores"
-            icon={ListTodo}
-            isActive={activeTab === 'chores'}
-            onClick={() => onTabChange('chores')}
-            className="flex-1 sm:flex-initial"
-          />
-          <NotebookTab
-            id="tab-settings"
-            controls="panel-settings"
-            label="Settings"
-            icon={SettingsIcon}
-            isActive={activeTab === 'settings'}
-            onClick={() => onTabChange('settings')}
-            className="flex-1 sm:flex-initial"
-          />
-        </nav>
-      </div>
-    </header>
+            <div className="chores-account-panel__footer">
+              <Button
+                kind="ghost"
+                size="md"
+                renderIcon={Logout}
+                className="chores-btn-full"
+                onClick={handleLogout}
+              >
+                Sign out
+              </Button>
+            </div>
+          </div>
+        </HeaderPanel>
+      </CarbonHeader>
+
+      <nav aria-label="Primary navigation" className="chores-mobile-nav">
+        {NAV_ITEMS.map(({ id, label, Icon }) => {
+          const isActive = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              className="chores-mobile-nav__item"
+              onClick={() => onTabChange(id)}
+            >
+              <Icon size={20} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </>
   );
 }

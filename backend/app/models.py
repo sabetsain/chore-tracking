@@ -420,6 +420,7 @@ class Appliance(Base):
         "ApplianceStateLog",
         back_populates="appliance",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="raise",
     )
 

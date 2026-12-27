@@ -1,5 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Clock } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Button,
+  InlineNotification,
+  Modal,
+  NumberInput,
+  TextInput,
+  Toggle,
+} from '@carbon/react';
 import {
   Appliance,
   ApplianceCreate,
@@ -7,17 +14,14 @@ import {
   ApplianceUpdate,
 } from '../types';
 import {
+  APPLIANCE_PRESET_TEMPLATES,
   AppliancePresetTemplate,
-  CANONICAL_STATES,
-  ICON_OPTIONS,
-  PRESET_TEMPLATES,
+  CARBON_APPLIANCE_ICON_OPTIONS,
   StepItem,
   makeStepItem,
-} from '../utils/appliancePresets';
-import { Modal, Button, ErrorBanner, FormField } from './ui';
+} from './ApplianceIcon';
 import { CycleStepsEditor } from './CycleStepsEditor';
-
-export { CANONICAL_STATES, ICON_OPTIONS };
+import '../styles/appliances.scss';
 
 export interface AddApplianceModalProps {
   isOpen: boolean;
@@ -45,6 +49,7 @@ export function AddApplianceModal({
   const [defaultTimerMinutes, setDefaultTimerMinutes] = useState<number | ''>(60);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastPresetNameRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (appliance) {
@@ -71,25 +76,30 @@ export function AddApplianceModal({
           ? appliance.default_timer_minutes
           : 45
       );
+      lastPresetNameRef.current = null;
     } else {
       setName('');
       setIcon('dishwasher');
       setSteps([makeStepItem('dirty'), makeStepItem('running'), makeStepItem('needs_attention')]);
       setTimerEnabled(true);
       setDefaultTimerMinutes(60);
+      lastPresetNameRef.current = null;
     }
     setError(null);
   }, [appliance, isOpen]);
 
   const handleApplyPreset = (preset: AppliancePresetTemplate) => {
+    if (!name.trim() || name === lastPresetNameRef.current) {
+      setName(preset.name);
+      lastPresetNameRef.current = preset.name;
+    }
     setIcon(preset.type);
     setSteps(preset.steps.map((s) => makeStepItem(s)));
     setTimerEnabled(preset.timerEnabled);
     setDefaultTimerMinutes(preset.defaultMinutes);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError('Please enter an appliance name.');
@@ -133,76 +143,89 @@ export function AddApplianceModal({
     }
   };
 
+  const normalizedSelectedIcon =
+    icon.toLowerCase() === 'wind' ? 'dryer' : icon.toLowerCase();
+
   return (
     <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={isEditing ? 'Edit Appliance' : 'Add New Appliance'}
-      subtitle={
-        isEditing
-          ? 'Configure machinery name, icon, and operational cycle.'
-          : 'Design a tailored cycle with customized state progression.'
+      open={isOpen}
+      onRequestClose={onClose}
+      onRequestSubmit={handleSubmit}
+      modalHeading={isEditing ? 'Edit appliance' : 'Add appliance'}
+      modalLabel={isEditing ? appliance?.name : 'Household appliance'}
+      primaryButtonText={
+        submitting
+          ? isEditing
+            ? 'Saving...'
+            : 'Adding...'
+          : isEditing
+          ? 'Update appliance'
+          : 'Save appliance'
       }
-      size="lg"
-      closeLabel="Close modal"
+      secondaryButtonText="Cancel"
+      primaryButtonDisabled={submitting}
+      hasScrollingContent
+      size="md"
     >
-      <ErrorBanner message={error} className="mb-4" />
+      <div className="chores-appliance-form">
+        {error && (
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title="Could not save appliance"
+            subtitle={error}
+          />
+        )}
 
-      <form onSubmit={handleSubmit} className="space-y-5 pr-1">
         {!isEditing && (
           <div>
-            <label className="block text-[11px] font-mono uppercase tracking-wider text-ink-muted dark:text-slate-400 mb-1.5">
-              Quick Templates
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {PRESET_TEMPLATES.map((tpl) => (
-                <button
+            <span className="chores-field-label">Quick templates</span>
+            <div className="chores-preset-row">
+              {APPLIANCE_PRESET_TEMPLATES.map((tpl) => (
+                <Button
                   key={tpl.name}
-                  type="button"
+                  kind="tertiary"
+                  size="sm"
                   onClick={() => handleApplyPreset(tpl)}
-                  className="px-2.5 py-1 text-xs font-sans rounded-md bg-stone-100 dark:bg-slate-800 text-ink-graphite dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-slate-700 border border-stone-200 dark:border-slate-700 transition active:translate-y-[1px]"
                 >
                   {tpl.name}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
         )}
 
-        <FormField id="appliance-name" label="Appliance Name" required>
-          <input
-            type="text"
-            required
-            placeholder="Appliance name (e.g. Kitchen Dishwasher, Espresso Bar)"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full px-3.5 py-2 bg-canvas-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 rounded-lg text-sm text-ink-navy dark:text-slate-100 placeholder:text-ink-muted dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent-slate transition font-sans"
-          />
-        </FormField>
+        <TextInput
+          id="appliance-name"
+          labelText="Appliance name"
+          placeholder="e.g. Kitchen Dishwasher, Espresso Bar"
+          size="lg"
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
 
         <div>
-          <label className="block text-xs font-semibold text-ink-navy dark:text-slate-200 mb-1.5 font-sans">
-            Machine Icon
-          </label>
-          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-            {ICON_OPTIONS.map((opt) => {
+          <span className="chores-field-label">Machine icon</span>
+          <div className="chores-icon-grid" role="group" aria-label="Machine icon">
+            {CARBON_APPLIANCE_ICON_OPTIONS.map((opt) => {
               const IconComp = opt.icon;
-              const isSelected = icon.toLowerCase() === opt.id.toLowerCase();
+              const isSelected = normalizedSelectedIcon === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setIcon(opt.id)}
-                  className={`flex flex-col items-center justify-center p-2 rounded-lg border transition text-center active:translate-y-[1px] ${
-                    isSelected
-                      ? 'bg-[#EAEFF5] dark:bg-[#1E293B] border-accent-slate text-accent-slate dark:text-slate-200 font-bold shadow-sm'
-                      : 'bg-canvas-card dark:bg-[#222D42] border-stone-200 dark:border-slate-700 text-ink-graphite dark:text-slate-300 hover:border-accent-slate'
-                  }`}
-                  title={opt.label}
+                  aria-pressed={isSelected}
                   aria-label={opt.label}
+                  title={opt.label}
+                  onClick={() => setIcon(opt.id)}
+                  className={`chores-icon-option${
+                    isSelected ? ' chores-icon-option--selected' : ''
+                  }`}
                 >
-                  <IconComp className="w-5 h-5 mb-0.5" />
-                  <span className="text-[10px] font-sans truncate w-full">{opt.label}</span>
+                  <IconComp size={20} />
+                  <span>{opt.label}</span>
                 </button>
               );
             })}
@@ -211,66 +234,42 @@ export function AddApplianceModal({
 
         <CycleStepsEditor steps={steps} onChange={setSteps} />
 
-        <div className="pt-2 border-t border-stone-200 dark:border-slate-700 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-accent-slate dark:text-slate-400" />
-              <div>
-                <span className="text-xs font-semibold text-ink-navy dark:text-slate-200 font-sans block">
-                  Operational Countdown Timer
-                </span>
-                <span className="text-[11px] text-ink-muted dark:text-slate-400 font-sans">
-                  Requires duration selection upon starting cycle.
-                </span>
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              id="timer-enabled-toggle"
-              checked={timerEnabled}
-              onChange={(e) => setTimerEnabled(e.target.checked)}
-              className="w-4 h-4 rounded text-accent-slate focus:ring-accent-slate"
-              aria-label="Enable timer"
-            />
-          </div>
+        <div className="chores-appliance-form" style={{ gap: '0.75rem' }}>
+          <Toggle
+            id="timer-enabled-toggle"
+            labelText="Operational countdown timer"
+            labelA="Off"
+            labelB="On"
+            toggled={timerEnabled}
+            onToggle={(checked) => setTimerEnabled(checked)}
+          />
 
           {timerEnabled && (
-            <FormField id="default-duration-input" label="Default Duration (Minutes)">
-              <input
-                type="number"
-                min={1}
-                max={720}
-                value={defaultTimerMinutes}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  const parsed = parseInt(raw, 10);
-                  setDefaultTimerMinutes(
-                    raw === '' || Number.isNaN(parsed)
-                      ? ''
-                      : Math.min(720, Math.max(1, parsed))
-                  );
-                }}
-                className="w-32 px-3 py-1.5 bg-canvas-card dark:bg-[#222D42] border border-stone-300 dark:border-slate-600 rounded text-sm text-ink-navy dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent-slate font-mono tabular-nums"
-              />
-            </FormField>
+            <NumberInput
+              id="default-duration-input"
+              label="Default duration (minutes)"
+              helperText="Default run time suggested when starting a cycle."
+              min={1}
+              max={720}
+              step={1}
+              allowEmpty
+              size="lg"
+              value={defaultTimerMinutes}
+              onChange={(_event, state) => {
+                const raw = state.value === '' || state.value === undefined ? '' : String(state.value);
+                if (raw === '') {
+                  setDefaultTimerMinutes('');
+                  return;
+                }
+                const parsed = parseInt(raw, 10);
+                setDefaultTimerMinutes(
+                  Number.isNaN(parsed) ? '' : Math.min(720, Math.max(1, parsed))
+                );
+              }}
+            />
           )}
         </div>
-
-        <div className="flex gap-2 pt-3 border-t border-stone-200 dark:border-slate-700">
-          <Button variant="secondary" className="flex-1" onClick={onClose} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" className="flex-1" loading={submitting}>
-            {submitting
-              ? isEditing
-                ? 'Saving...'
-                : 'Adding...'
-              : isEditing
-              ? 'Update Appliance'
-              : 'Save Appliance'}
-          </Button>
-        </div>
-      </form>
+      </div>
     </Modal>
   );
 }
