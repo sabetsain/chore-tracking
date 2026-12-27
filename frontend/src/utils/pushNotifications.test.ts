@@ -127,11 +127,59 @@ describe('pushNotifications Utility', () => {
       const result = await subscribeToPush();
       expect(result).toBeNull();
     });
+
+    it('unsubscribes locally if backend subscribePush fails', async () => {
+      const mockUnsubscribe = vi.fn().mockResolvedValue(true);
+      const mockRawSubscription = {
+        endpoint: 'https://push.example.com/sub/rollback',
+        toJSON: () => ({
+          endpoint: 'https://push.example.com/sub/rollback',
+          keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+        }),
+        unsubscribe: mockUnsubscribe,
+      };
+      const mockSwRegistration = {
+        pushManager: {
+          subscribe: vi.fn().mockResolvedValue(mockRawSubscription),
+        },
+      };
+
+      Object.defineProperty(window, 'Notification', {
+        value: {
+          permission: 'granted',
+          requestPermission: vi.fn().mockResolvedValue('granted'),
+        },
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(window, 'PushManager', {
+        value: function () {},
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(navigator, 'serviceWorker', {
+        value: { ready: Promise.resolve(mockSwRegistration) },
+        configurable: true,
+        writable: true,
+      });
+
+      vi.spyOn(api, 'getVapidPublicKey').mockResolvedValue({
+        public_key: 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U',
+      });
+      vi.spyOn(api, 'subscribePush').mockRejectedValue(new Error('Backend down'));
+
+      await expect(subscribeToPush()).rejects.toThrow('Backend down');
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('unsubscribeFromPush', () => {
-    it('unsubscribes from pushManager and removes record from backend', async () => {
-      const mockUnsubscribe = vi.fn().mockResolvedValue(true);
+    it('unsubscribes from pushManager after removing record from backend', async () => {
+      const callOrder: string[] = [];
+      const mockUnsubscribe = vi.fn().mockImplementation(async () => {
+        callOrder.push('local');
+        return true;
+      });
       const mockSubscription = {
         endpoint: 'https://push.example.com/sub/123',
         unsubscribe: mockUnsubscribe,
@@ -161,13 +209,53 @@ describe('pushNotifications Utility', () => {
         writable: true,
       });
 
-      vi.spyOn(api, 'unsubscribePush').mockResolvedValue(undefined as any);
+      vi.spyOn(api, 'unsubscribePush').mockImplementation(async () => {
+        callOrder.push('backend');
+        return undefined as any;
+      });
 
       const success = await unsubscribeFromPush();
 
-      expect(mockUnsubscribe).toHaveBeenCalled();
       expect(api.unsubscribePush).toHaveBeenCalledWith({ endpoint: 'https://push.example.com/sub/123' });
+      expect(mockUnsubscribe).toHaveBeenCalled();
+      expect(callOrder).toEqual(['backend', 'local']);
       expect(success).toBe(true);
+    });
+
+    it('keeps local subscription when backend unsubscribe fails', async () => {
+      const mockUnsubscribe = vi.fn().mockResolvedValue(true);
+      const mockSubscription = {
+        endpoint: 'https://push.example.com/sub/fail',
+        unsubscribe: mockUnsubscribe,
+      };
+      const mockSwRegistration = {
+        pushManager: {
+          getSubscription: vi.fn().mockResolvedValue(mockSubscription),
+        },
+      };
+
+      Object.defineProperty(window, 'Notification', {
+        value: { permission: 'granted' },
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(window, 'PushManager', {
+        value: function () {},
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(navigator, 'serviceWorker', {
+        value: { ready: Promise.resolve(mockSwRegistration) },
+        configurable: true,
+        writable: true,
+      });
+
+      vi.spyOn(api, 'unsubscribePush').mockRejectedValue(new Error('Network error'));
+
+      const success = await unsubscribeFromPush();
+
+      expect(success).toBe(false);
+      expect(mockUnsubscribe).not.toHaveBeenCalled();
     });
   });
 });

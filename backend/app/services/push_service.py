@@ -16,6 +16,16 @@ from app.schemas import PushSubscriptionCreate
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_PUSH_TTL_SECONDS = 86400
+DEFAULT_PUSH_TIMEOUT_SECONDS = 10.0
+
+
+def _build_vapid_sub_claim(raw_value: str) -> str:
+    cleaned = raw_value.strip()
+    if cleaned.startswith(("mailto:", "https://", "http://")):
+        return cleaned
+    return f"mailto:{cleaned}"
+
 
 def create_appliance_payload(
     appliance_name: str,
@@ -134,7 +144,9 @@ async def send_push_to_subscription(
     payload: dict[str, Any],
 ) -> tuple[bool, bool]:
     """Send a single Web Push via threadpool. Returns (sent, expired)."""
-    if not settings.VAPID_PRIVATE_KEY or not settings.VAPID_PUBLIC_KEY:
+    vapid_private_key = settings.VAPID_PRIVATE_KEY.strip()
+    vapid_public_key = settings.VAPID_PUBLIC_KEY.strip()
+    if not vapid_private_key or not vapid_public_key:
         logger.info("VAPID keys not configured; skipping push dispatch.")
         return False, False
 
@@ -151,8 +163,10 @@ async def send_push_to_subscription(
             webpush,
             subscription_info=sub_info,
             data=json.dumps(payload),
-            vapid_private_key=settings.VAPID_PRIVATE_KEY,
-            vapid_claims={"sub": f"mailto:{settings.VAPID_CLAIMS_EMAIL}"},
+            vapid_private_key=vapid_private_key,
+            vapid_claims={"sub": _build_vapid_sub_claim(settings.VAPID_CLAIMS_EMAIL)},
+            ttl=DEFAULT_PUSH_TTL_SECONDS,
+            timeout=DEFAULT_PUSH_TIMEOUT_SECONDS,
         )
         return True, False
     except WebPushException as e:

@@ -57,10 +57,15 @@ export async function subscribeToPush(): Promise<PushSubscription | null> {
   });
 
   const subJson = subscription.toJSON();
-  await api.subscribePush({
-    endpoint: subscription.endpoint,
-    keys: subJson.keys as { p256dh: string; auth: string },
-  });
+  try {
+    await api.subscribePush({
+      endpoint: subscription.endpoint,
+      keys: subJson.keys as { p256dh: string; auth: string },
+    });
+  } catch (err) {
+    await subscription.unsubscribe().catch(() => {});
+    throw err;
+  }
 
   return subscription;
 }
@@ -74,8 +79,8 @@ export async function unsubscribeFromPush(): Promise<boolean> {
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription();
     if (subscription) {
-      await subscription.unsubscribe();
       await api.unsubscribePush({ endpoint: subscription.endpoint });
+      await subscription.unsubscribe();
     }
     return true;
   } catch (err) {

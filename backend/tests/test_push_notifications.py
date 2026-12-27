@@ -194,6 +194,65 @@ async def test_push_service_dispatches_webpush(db_session: AsyncSession):
         assert call_kwargs["subscription_info"]["endpoint"] == "https://example.com/push/active"
         assert "Dishwasher" in call_kwargs["data"]
         assert call_kwargs["vapid_private_key"] == "sample_private_key"
+        assert call_kwargs["ttl"] == 86400
+        assert call_kwargs["timeout"] == 10.0
+
+
+@pytest.mark.asyncio
+async def test_push_service_strips_keys_and_normalizes_sub_claim(db_session: AsyncSession):
+    hh, mem = await create_test_member_and_household(db_session)
+
+    sub = PushSubscription(
+        member_id=mem.id,
+        household_id=hh.id,
+        endpoint="https://example.com/push/normalize",
+        p256dh_key="p256dh_sample",
+        auth_key="auth_sample",
+    )
+    db_session.add(sub)
+    await db_session.commit()
+
+    with patch.object(settings, "VAPID_PRIVATE_KEY", "  priv_key_trimmed  "), \
+         patch.object(settings, "VAPID_PUBLIC_KEY", "  pub_key_trimmed  "), \
+         patch.object(settings, "VAPID_CLAIMS_EMAIL", "mailto:ops@example.com"), \
+         patch("app.services.push_service.webpush") as mock_webpush:
+        sent = await send_push_notification(
+            db=db_session,
+            subscription=sub,
+            payload={"title": "Test", "body": "Message"},
+        )
+        assert sent is True
+        kwargs = mock_webpush.call_args.kwargs
+        assert kwargs["vapid_private_key"] == "priv_key_trimmed"
+        assert kwargs["vapid_claims"]["sub"] == "mailto:ops@example.com"
+        assert kwargs["ttl"] == 86400
+        assert kwargs["timeout"] == 10.0
+
+
+@pytest.mark.asyncio
+async def test_push_service_whitespace_vapid_keys_skipped(db_session: AsyncSession):
+    hh, mem = await create_test_member_and_household(db_session)
+
+    sub = PushSubscription(
+        member_id=mem.id,
+        household_id=hh.id,
+        endpoint="https://example.com/push/whitespace",
+        p256dh_key="key",
+        auth_key="auth",
+    )
+    db_session.add(sub)
+    await db_session.commit()
+
+    with patch.object(settings, "VAPID_PRIVATE_KEY", "   "), \
+         patch.object(settings, "VAPID_PUBLIC_KEY", "pub"), \
+         patch("app.services.push_service.webpush") as mock_webpush:
+        sent = await send_push_notification(
+            db=db_session,
+            subscription=sub,
+            payload={"title": "Test", "body": "Message"},
+        )
+        assert sent is False
+        assert not mock_webpush.called
 
 
 @pytest.mark.asyncio
