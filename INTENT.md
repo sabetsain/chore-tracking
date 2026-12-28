@@ -1,8 +1,8 @@
 # Household Coordination App — Document of Intent
 
 > **Status**: Canonical North Star (Product, Design, and Engineering Intent)  
-> **Last Aligned**: 2026-12-26  
-> **Companion Documents**: [`DESIGN.md`](./DESIGN.md) (Visual & Interaction System), [`ROADMAP.md`](./ROADMAP.md) (Exploratory Future Vision), [`README.md`](./README.md) (Setup & API Reference), [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) (Current Debt & Hardening Plan), [`openspec/specs/`](./openspec/specs/) (Behavioral Contracts)
+> **Last Aligned**: 2026-12-28  
+> **Companion Documents**: [`DESIGN.md`](./DESIGN.md) (IBM Carbon v11 Visual & Interaction System), [`ROADMAP.md`](./ROADMAP.md) (Exploratory Future Vision), [`README.md`](./README.md) (Setup & API Reference), [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) (Historical Hardening Audit), [`openspec/specs/`](./openspec/specs/) (Behavioral Contracts)
 
 ---
 
@@ -101,24 +101,24 @@ The canonical visual and interaction standard is **IBM Carbon Design System v11*
 
 To protect focus and prevent architectural sprawl, the following are **explicitly out of current scope**:
 
-1. **No feature expansion before architectural hardening**: The critical data-integrity, state-machine, contract, and UX defects documented in [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) take strict priority over any new feature domain.
-2. **IoT & ambient hardware are deferred (non-binding future exploration)**: Speculative smart-plug power-monitoring webhooks were intentionally removed in `architectural-deepening`. Smart-plug MQTT/Home Assistant ingestion and ESP32 E-Ink fridge displays remain **deferred indefinitely**. Human-in-the-loop manual confirmation with run timers is the intended appliance model. *(Note: stale IoT webhook references in `README.md` should be cleaned up during hardening.)*
-3. **`ROADMAP.md` Phases 2–5 are exploratory, not committed**: Culinary/Smart Pantry & Supermarket Pricing, The Digital Kitchen Bench, Chore Karma/Bounties/Photo Proof, and Ambient Hardware are visionary explorations. None should dictate current schema complexity or UI clutter; if any capability is promoted in the future, it must be re-scoped to fit Warm Minimalist Functionalism (`DESIGN.md`).
+1. **Core stability over feature sprawl**: Core domestic utility (Chores + Appliances), data integrity, contract parity, and self-hosted reliability always take priority over speculative feature expansion.
+2. **IoT & ambient hardware are deferred (non-binding future exploration)**: Speculative smart-plug power-monitoring webhooks were intentionally removed in `architectural-deepening`. Smart-plug MQTT/Home Assistant ingestion and ESP32 E-Ink fridge displays remain **deferred indefinitely**. Human-in-the-loop manual confirmation with run timers is the intended appliance model.
+3. **`ROADMAP.md` Phases 2–5 are exploratory, not committed**: Culinary/Smart Pantry & Supermarket Pricing, The Digital Kitchen Bench, Chore Karma/Bounties/Photo Proof, and Ambient Hardware are visionary explorations. None should dictate current schema complexity or UI clutter; if any capability is promoted in the future, it must be designed for **IBM Carbon Design System v11** ([`DESIGN.md`](./DESIGN.md)).
 4. **Not a corporate task manager**: No punitive overdue streaks, surveillance "last seen" timestamps, complex project hierarchies, or heavy administrative workflows.
 5. **Not a multi-tenant public SaaS**: No public account registration, billing, multi-region WebSocket brokers, or cloud-provider lock-in.
 
 ---
 
-## 8. Immediate Strategic Focus: Closing the Gap Between Code and Intent
+## 8. Hardening & Alignment Status (Completed)
 
-The MVP and Custom Appliance Engine prove the core product loop, but [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) identified high-impact gaps where the current implementation violates this intent. The immediate engineering focus is to close these gaps:
+The gaps originally identified in [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) have been resolved across Phase 0 (Iterations 1–9 of [`docs/iterative-refactor-plan.md`](./docs/iterative-refactor-plan.md)), `container-daemon-tailscale-hosting`, and `carbon-design-system-overhaul` (all archived in [`openspec/changes/archive/`](./openspec/changes/archive/)):
 
-| Priority Area | Current Defect / Drift | Intended Target State |
+| Priority Area | Historical Defect / Drift | Resolved Target State |
 | :--- | :--- | :--- |
-| **Data Integrity & Safety** | Deleting a member hard-deletes their chore assignments (`delete-orphan` vs `SET NULL`) and audit logs; admins can lock out the household; duplicate appliance cycle steps can deadlock transitions. | Member deletion preserves history and returns pending chores to Up-for-Grabs; last-admin/self-delete guarded; appliance steps strictly unique; atomic transactions (`UnitOfWork`). |
-| **Cross-Stack Contracts** | Missing `GET /api/v1/members` breaks reassignment & member admin; missing `duty_instances_count` breaks continuous-duty tallies; broken `sw.js` push action & missing server-side timer-completion push; conflicting `icon`/`type` precedence. | Complete, typed API contracts across backend schemas, frontend hooks, and service worker; reliable server-triggered timer completion notifications. |
-| **Service & Frontend Hygiene** | 858-line `chore_service.py` monolith, 500+ line appliance God components, 17 shallow mutation wrappers, dual audio engines double-firing sounds, and un-cleared query cache on logout. | Cohesive domain modules, unified audio/haptic layer, clean modal primitives with full accessibility (`role="dialog"`, `Escape`, focus trap), and clean session lifecycle. |
-| **Design & Doc Alignment** | Legacy skeuomorphic/stationery UI, placeholder PWA icons, indigo manifest theme, and stale IoT webhook docs in `README.md`. | Full `DESIGN.md` IBM Carbon v11 (`g10`/`g100`) compliance across every screen, `#161616`/`#f4f4f4` PWA manifest, and accurate `README.md` / `openspec/` docs. |
+| **Data Integrity & Safety** | Deleting a member hard-deletes their chore assignments (`delete-orphan` vs `SET NULL`) and audit logs; admins could lock out the household; duplicate appliance cycle steps could deadlock transitions. | **Resolved**: Member deletion preserves history and returns pending chores to Up-for-Grabs; last-admin/self-delete guarded; appliance steps strictly unique; atomic transactions (`UnitOfWork`) and `passive_deletes=True` appliance deletion cascade. |
+| **Cross-Stack Contracts** | Missing `GET /api/v1/members`, missing `duty_instances_count`, broken `sw.js` push action, missing server-side timer-completion push, and timezone offset drift on elapsed timestamps. | **Resolved**: Complete, typed API contracts across backend schemas (`UtcDatetime` ISO 8601 UTC serialization), frontend hooks (`parseUtcDate`), service worker, and idempotent server-side timer sweeper with wake-gap recovery. |
+| **Service & Frontend Hygiene** | 858-line `chore_service.py` monolith, 500+ line appliance God components, dual audio engines double-firing sounds, and un-cleared query cache on logout. | **Resolved**: Cohesive domain modules (`services/chores/`, `appliance_service.py`, `household_service.py`, `push_service.py`), `lazy="raise"` across ORM models, unified audio/haptic layer, WebSocket ticket auth, and clean session lifecycle. |
+| **Design & Doc Alignment** | Legacy skeuomorphic/stationery UI, placeholder PWA icons, indigo manifest theme, and stale IoT webhook docs in `README.md`. | **Resolved**: Full `DESIGN.md` IBM Carbon v11 (`g10`/`g100`) compliance across every screen, `#161616`/`#f4f4f4` PWA manifest, non-root Podman/Docker + Tailscale daemon packaging, and synced `README.md` / `openspec/specs/`. |
 
 ---
 

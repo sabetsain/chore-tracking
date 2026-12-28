@@ -1,13 +1,13 @@
 # Household Coordination App — Future Features & Product Roadmap
 
-> **Document Version**: 1.2.0  
-> **Status**: Non-Binding Exploratory Feature Catalog (Deferred Behind Architectural Hardening)  
+> **Document Version**: 1.3.0  
+> **Status**: Non-Binding Exploratory Feature Catalog (Core Phases 0–1 Complete)  
 > **Governing Intent**: [`INTENT.md`](./INTENT.md) (Canonical Product & Engineering North Star)  
-> **Companion Documents**: [`DESIGN.md`](./DESIGN.md) (Warm Minimalist Functionalism Design System), [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) (Active Hardening Plan)  
-> **Target Scope**: Exploratory future capabilities for consideration only after core Chores + Appliances hardening is complete  
+> **Companion Documents**: [`DESIGN.md`](./DESIGN.md) (IBM Carbon Design System v11), [`docs/architecture-review-report.md`](./docs/architecture-review-report.md) (Completed Hardening Audit)  
+> **Target Scope**: Exploratory future capabilities (Phases 2–4) for optional consideration now that core Chores + Appliances hardening, Carbon v11 overhaul, and Tailscale daemon hosting are complete  
 
 > [!IMPORTANT]
-> Per [`INTENT.md`](./INTENT.md), **Phases 2–5 below are non-binding future explorations**, not active commitments. Immediate priority is **hardening the core domestic utility** (Chores + Appliances) per [`docs/architecture-review-report.md`](./docs/architecture-review-report.md). Any capability promoted from this catalog in the future must be adapted to **Warm Minimalist Functionalism** ([`DESIGN.md`](./DESIGN.md)) rather than skeuomorphic stationery (no ruled lines, washi-taped Polaroids, or notebook clutter), and Phase 5 (IoT / Ambient Hardware) is deferred indefinitely in favor of human-in-the-loop confirmation and run timers.
+> Per [`INTENT.md`](./INTENT.md), **Phases 2–5 below are non-binding future explorations**, not active commitments. Core domestic utility (Chores + Appliances), Phase 0 architectural hardening, containerized Tailscale daemon hosting, and the IBM Carbon v11 UI overhaul are complete. Any capability promoted from Phases 2–4 in the future must be designed for **IBM Carbon Design System v11** ([`DESIGN.md`](./DESIGN.md)) — using Carbon `g10`/`g100` surfaces, `<Tile>`/`<Layer>`, `<Tag>`, `<Button>`, and `<Modal>` primitives rather than retired stationery or skeuomorphic metaphors — and **Phase 5 (IoT / Ambient Hardware)** remains deferred indefinitely in favor of human-in-the-loop confirmation and run timers.
 
 ---
 
@@ -18,7 +18,7 @@ The **Household Coordination App** exists to make shared domestic living frictio
 1. **Zero-Friction Domestic Physics**: Minimizing clicks, avoiding unnecessary manual state tagging, and letting the application adapt to how real households operate.
 2. **Deep Customizability with High-Craft Defaults**: Empowering households with custom appliances and flexible duty schedules without forcing complexity on simple setups.
 3. **Local-First & Self-Hosted Simplicity**: Staying single-node friendly and self-hosted without cloud lock-in or heavy operational overhead.
-4. **Communal Warmth Without Clutter**: Treating domestic software not as a sterile, corporate task tracker, but as a calm, inviting shared space—expressed through Warm Minimalist Functionalism ([`DESIGN.md`](./DESIGN.md)).
+4. **Communal Warmth Without Clutter**: Treating domestic software not as a sterile, corporate task tracker, but as a calm, legible shared space—expressed through **IBM Carbon Design System v11** ([`DESIGN.md`](./DESIGN.md)).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -43,7 +43,10 @@ The **Household Coordination App** exists to make shared domestic living frictio
 
 ---
 
-## 2. Feature Specification: Fully Customizable Appliance Engine
+## 2. Feature Specification: Fully Customizable Appliance Engine *(Phase 1 — Core Shipped)*
+
+> [!NOTE]
+> **Implemented Scope (`custom-appliance-engine` & `carbon-design-system-overhaul`, archived)**: Deterministic 2–5 step linear cycles from canonical states (`empty`, `dirty`, `running`, `needs_attention`, `clean`), Carbon `<Tag>` status indicators, run timer duration picker with mandatory human confirmation, cycle abort/reset, appliance deletion, and UTC-accurate elapsed time. Arbitrary branching state graphs, timer auto-advancement, and smart-plug power profiling below were intentionally deferred per [`INTENT.md`](./INTENT.md).
 
 ### 2.1 Overview & Motivation
 Standard appliances (Dishwasher, Washing Machine, Dryer) follow predictable state transitions. However, modern households frequently manage non-standard domestic machinery:
@@ -76,11 +79,10 @@ The **Custom Appliance Engine** enables households to create arbitrary machinery
 #### Key Capabilities:
 1. **Interactive State & Transition Builder**:
    - Define custom state keys (e.g. `docked`, `cleaning`, `bin_full`, `water_empty`).
-   - Define directed transitions with custom button labels, icons (`lucide-react`), and color accents.
+   - Define directed transitions with custom button labels, icons (`@carbon/icons-react`), and Carbon semantic colors.
    - Configure terminal states and automatic cyclic loops.
-2. **Dynamic Rubber Stamp Theming**:
-   - Custom stamp text and ink colors (e.g. Oxblood Red, Cobalt Blue, Forest Green, Amber Ochre).
-   - Custom rotation ranges and organic distressing styles matching `DESIGN.md`.
+2. **Dynamic State Tag Theming**:
+   - Custom state labels mapped to Carbon `<Tag>` semantic colors (`cool-gray`, `warm-gray`, `blue`, `teal`, `green`, `magenta`) per `DESIGN.md`.
 3. **Timed Duration & Auto-Advancement**:
    - Estimated cycle duration (e.g., "Normal Wash: 45 min", "Quick Dry: 30 min").
    - Optional automatic state transition or prompt dispatch upon timer completion.
@@ -97,9 +99,9 @@ The **Custom Appliance Engine** enables households to create arbitrary machinery
 - **Up-For-Grabs Bidding / Trade Bounties**: Members who are busy can attach "Karma Bounties" to chores they wish to offload to roommates.
 - **Fairness Index**: A household analytics ledger showing historical distribution of effort points over 4, 12, and 52 weeks.
 
-### 3.2 Chore Check-Off with Polaroid/Receipt Photo Proof
-- **Stationery Photo Receipt**: Roommates can optionally attach a quick Polaroid-style photo slip (with simulated washi-tape corners) when completing deep cleaning tasks.
-- **Sub-task Checklist**: Breaking large chores (e.g. "Clean Bathroom") into checkable mini-steps (Mirror, Toilet, Shower, Floor).
+### 3.2 Chore Check-Off with Optional Photo Proof & Sub-tasks
+- **Optional Photo Proof**: Roommates can optionally attach a quick completion photo inside a Carbon `<Tile>` / `<Modal>` attachment preview when finishing deep cleaning tasks.
+- **Sub-task Checklist**: Breaking large chores (e.g. "Clean Bathroom") into checkable Carbon `<Checkbox>` mini-steps (Mirror, Toilet, Shower, Floor).
 
 ### 3.3 Grace Periods & Adaptive Away Rotations
 - **Travel Mode**: Automatically redistribute chores during multi-week absences and smoothly re-enter the rotation without a backlog penalty.
@@ -158,7 +160,7 @@ The **Custom Appliance Engine** enables households to create arbitrary machinery
 │                                    └───────────────────────────────┘        │
 │                                                    │                        │
 │                                                    ▼                        │
-│   [ Auto-Add Missing to Memo Pad ] ◀─── [ 1-Tap "Running Low" Stamps ]      │
+│   [ Auto-Add Missing to Shop List ] ◀── [ 1-Tap "Running Low" Tags ]        │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -171,16 +173,16 @@ For roommates assigned the recurring "Cook Dinner" or "Meal Prep" chore, decisio
   - *Quick Rush* (15–20 minutes, 1-pot meals).
   - *Balanced Comfort* (30–45 minutes).
   - *Sunday Feast / Communal Meal* (60+ minutes, batch cooking).
-- **Inspirational Recipe Index**: Built-in library of comforting, roommate-tested recipes with step-by-step stationery recipe index cards, plus support for importing custom web recipes or family favorites.
+- **Inspirational Recipe Index**: Built-in library of comforting, roommate-tested recipes presented as clean Carbon `<Tile>` recipe cards, plus support for importing custom web recipes or family favorites.
 
 ### 5.2 Household Pantry Inventory & "Running Low" Ledger
-A lightweight, non-tedious inventory system formatted as a ruled kitchen memo slip:
+A lightweight, non-tedious inventory system built with Carbon `<Tile>` and `<Tag>` primitives:
 - **Pantry Storage Zones**: Organized by physical location (`Fridge`, `Freezer`, `Dry Pantry`, `Spice Rack`, `Household Cleaning Supplies`).
-- **1-Tap "Running Low" & "Out of Stock" Stamps**:
-  - Roommates don't need to count grams or scan barcodes. When an item is nearly finished (e.g. olive oil, eggs, oat milk), a single tap applies a distressed rubber stamp: `RUNNING LOW` (Amber) or `OUT OF STOCK` (Oxblood).
-  - Items stamped `RUNNING LOW` or `OUT OF STOCK` automatically flow straight into the household's active **Ruled Shopping Memo Pad**.
+- **1-Tap "Running Low" & "Out of Stock" Statuses**:
+  - Roommates don't need to count grams or scan barcodes. When an item is nearly finished (e.g. olive oil, eggs, oat milk), a single tap sets its Carbon `<Tag>` status to `Running low` (warm/amber) or `Out of stock` (red/magenta).
+  - Items marked `Running low` or `Out of stock` automatically flow straight into the household's active **Shared Shopping List**.
 - **Freshness & Leftover Tracker**:
-  - When dinner is completed, the cook can stamp a virtual "Leftover Container Slip" with an organic "Eat By: [Date]" highlighter tag, visible to all roommates on the kitchen dashboard.
+  - When dinner is completed, the cook can log a "Leftover Container" entry with an `"Eat by: [Date]"` Carbon `<Tag>`, visible to all roommates on the kitchen dashboard.
 
 ### 5.3 Dynamic Recipe Cost Engine & Local Store API Pricing
 The price estimation engine shows the real, immediate cost required to make a dinner recipe—calculated as **the cost of groceries needed minus what is already in stock at home**, fetched in real-time via the local grocery store API:
@@ -217,7 +219,7 @@ The price estimation engine shows the real, immediate cost required to make a di
 - **Cost-Per-Serving & Household Split**:
   - Shows both the total estimated grocery purchase cost and the per-roommate share (e.g. *"Total needed: \$6.20 — \$1.55 / person"*).
 - **1-Tap "Add Missing to Shopping List"**:
-  - With a single click on the recipe card, all missing grocery items are added directly into the household's shared **Ruled Shopping Memo Pad**.
+  - With a single click on the recipe card, all missing grocery items are added directly into the household's **Shared Shopping List**.
 
 ---
 
@@ -236,8 +238,8 @@ The price estimation engine shows the real, immediate cost required to make a di
 |   |                                    |  |                                |  |
 |   |   [ Vintage Tomato Magnet ]        |  |   Sitting on the bench:        |  |
 |   |   "Don't forget movie night!"      |  |   ☕ Alice (steaming mug)       |  |
-|   |   ~ sketched smiley face (Roughjs) |  |   ✏️ Jordan (writing note)      |  |
-|   |   [ Polaroid: Clean Kitchen ✨ ]   |  |                                |  |
+|   |   ~ quick kitchen note / sketch    |  |   ✏️ Jordan (writing note)      |  |
+|   |   [ Photo: Clean Kitchen ✨ ]      |  |                                |  |
 |   |                                    |  |   [🔔 RING KETTLE'S BOILING]   |  |
 |   |                                    |  |   (Plays warm acoustic chime)  |  |
 |   +------------------------------------+  +--------------------------------+  |
@@ -256,24 +258,24 @@ Mainstream productivity software views domestic life through an extractive, tran
 - **Ambient Micro-Soundscapes & Spatial Rustle**:
   - Optional, ultra-subtle procedural audio cues when roommates interact simultaneously: the faint sound of paper rustling, soft graphite scribbling, or a gentle wooden tap when a roommate stamps a chore.
 
-### 6.3 Communal Corkboard & Fridge Magnet Graffito Canvas
-An open, shared interactive canvas integrated into the left page spread or an ambient drawer:
-- **Tactile Fridge Magnets**:
-  - Household members can move, rotate, and pin whimsical 3D skeuomorphic fridge magnets (ceramic letters, vintage fruit stickers, brass clips, souvenir stamps).
-- **Organic Graphite & Chalk Scribbles (`Rough.js`)**:
-  - Fast, expressive hand-drawn doodling and quick margin notes. Roommates can write a joke, draw a flower, or sketch a celebratory checkmark that persists on the household board.
-- **Perforated Memo Scraps & Polaroid Snaps**:
-  - Pin torn kraft paper scraps, funny quotes overheard in the kitchen, or spontaneous photos taped with translucent washi tape.
+### 6.3 Communal Household Board & Quick Notes
+An open, shared interactive board adapted to Carbon's neutral layered surfaces (`DESIGN.md`):
+- **Pinned Household Notes & Tags**:
+  - Household members can pin short notes, reminders, and category tags onto a shared Carbon `<Tile>` board without cluttering chore or appliance views.
+- **Lightweight Sketches & Margin Notes**:
+  - Optional simple shared canvas or quick-note composer for jokes, reminders, or celebratory messages that persist on the household board.
+- **Shared Quotes & Photo Snaps**:
+  - Pin funny quotes overheard in the kitchen or spontaneous household photos in a clean, minimal gallery tile.
 
-### 6.4 Collective Tactile Hearth Artifacts & Micro-Gestures
+### 6.4 Collective Hearth Artifacts & Micro-Gestures
 - **The "Kettle's Boiling / Coffee's Brewed" Bell**:
-  - A tactile brass bell on the bench header. When someone puts the kettle on or brews a fresh French press in the kitchen, tapping the bell plays a gentle, resonant acoustic chime on active household devices and drops a temporary steaming teapot badge on the bench ("Fresh coffee in the kitchen!").
-- **Gratitude Wax Seals & Golden Star Impressions**:
-  - Instead of standard emoji reactions, roommates can drop embossed wax seals, golden foil stars, or custom inked stamps (`HERO`, `CHEF'S KISS`, `THANK YOU`) onto someone's completed dinner or deep cleaning card.
-- **Communal Habit & Milestone Bead String**:
-  - A physical, wooden abacus or bead chain rendered with canvas physics: roommates slide beads together to count collective milestones (e.g. "30 Days of Zero Food Waste", "100 Home-Cooked Meals Shared", "50 Dishwasher Cycles Emptied on Time").
-- **The Daily Kitchen Table Prompt / Haiku of the Day**:
-  - A single-line ruled strip at the bottom of the logbook with a low-friction, playful daily prompt (e.g. "Song of the morning?", "What's the best thing you ate this week?", "One-sentence house haiku").
+  - A subtle bell action in the header or bench bar. When someone puts the kettle on or brews a fresh French press in the kitchen, tapping the bell plays a gentle, resonant Web Audio chime on active household devices and drops a temporary status `<Tag>` ("Fresh coffee in the kitchen!").
+- **Gratitude Badges & Recognition**:
+  - Roommates can attach lightweight gratitude `<Tag>` reactions (`Thank you`, `Chef's kiss`, `Hero`) onto someone's completed dinner or deep cleaning card.
+- **Communal Habit & Milestone Counter**:
+  - A clean collective milestone tracker counting shared household streaks without punitive pressure (e.g. "30 Days of Zero Food Waste", "100 Home-Cooked Meals Shared", "50 Dishwasher Cycles Emptied on Time").
+- **The Daily Kitchen Table Prompt**:
+  - A single-line strip with a low-friction, playful daily prompt (e.g. "Song of the morning?", "What's the best thing you ate this week?", "One-sentence house haiku").
 
 ---
 
@@ -281,11 +283,11 @@ An open, shared interactive canvas integrated into the left page spread or an am
 
 | Feature Phase | Name | Target Capabilities | Status |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | **Architectural Hardening & Debt Remediation** | Fix data-integrity cascades, last-admin guard, duplicate-step deadlock, missing `GET /members` & `duty_instances_count`, `sw.js` push + server-side timer alerts, `UnitOfWork`, WS ticket auth, unified audio, `DESIGN.md` compliance, and test architecture (`docs/iterative-refactor-plan.md`). | **Completed (Iterations 1–9)** |
-| **Phase 1** | **Custom Appliance Engine** | Linear cycle step builder (2–5 slots), canonical state stamps, timer duration picker with mandatory human confirmation, cycle abort & edit safeguards. | **Completed (OpenSpec change: `custom-appliance-engine`)** |
-| **Phase 2** | **Culinary & Smart Pantry Engine** | Pantry inventory, 1-tap `LOW` / `OUT` stamps, dinner duty recipe suggestions, local store API price estimation. | **Deferred Exploration (Spec in Section 5; must adapt to `DESIGN.md`)** |
-| **Phase 3** | **The Digital Kitchen Bench** | Ambient multiplayer co-presence, communal notes/gestures, kettle bell, gratitude seals, milestone tracker. | **Deferred Exploration (Spec in Section 6; must adapt to `DESIGN.md`)** |
-| **Phase 4** | **Chore Bounties & Proof** | Subtasks, photo proof receipts, karma ledger, vacation rebalancing. | **Deferred Exploration (Spec in Section 3; must adapt to `DESIGN.md`)** |
+| **Phase 0** | **Architectural Hardening, Daemon Hosting & Carbon v11 Overhaul** | Data-integrity cascades, last-admin guard, unique cycle steps, `GET /members` & `duty_instances_count`, `sw.js` push + server-side timer sweeper, `UnitOfWork`, WS ticket auth, unified audio, non-root Podman/Docker + Tailscale daemon stack, IBM Carbon v11 (`g10`/`g100`) overhaul, and test architecture. | **Completed (Iterations 1–9 + `container-daemon-tailscale-hosting` + `carbon-design-system-overhaul`, archived)** |
+| **Phase 1** | **Custom Appliance Engine** | Linear cycle step builder (2–5 slots), canonical state tags, timer duration picker with mandatory human confirmation, cycle abort, edit safeguards, and appliance deletion. | **Completed (`custom-appliance-engine` + `carbon-design-system-overhaul`, archived)** |
+| **Phase 2** | **Culinary & Smart Pantry Engine** | Pantry inventory, 1-tap `Running low` / `Out of stock` tags, dinner duty recipe suggestions, local store API price estimation. | **Deferred Exploration (Spec in Section 5; must follow Carbon v11 in `DESIGN.md`)** |
+| **Phase 3** | **The Digital Kitchen Bench** | Ambient multiplayer co-presence, communal notes/gestures, kettle bell, gratitude badges, milestone tracker. | **Deferred Exploration (Spec in Section 6; must follow Carbon v11 in `DESIGN.md`)** |
+| **Phase 4** | **Chore Bounties & Proof** | Subtasks, optional photo proof, karma ledger, adaptive travel rebalancing. | **Deferred Exploration (Spec in Section 3; must follow Carbon v11 in `DESIGN.md`)** |
 | **Phase 5** | **Ambient Hardware & E-Ink IoT** | Home Assistant MQTT bridge, ESP32 e-ink fridge display firmware, smart plug auto-sensing. | **Explicitly Deferred Indefinitely (Out of current scope per `INTENT.md`)** |
 
 ---

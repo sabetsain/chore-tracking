@@ -1,6 +1,6 @@
 # Session Handoff — Household Coordination App (`sabetsain/chore-tracking`)
 
-> **Date**: 2026-12-27  
+> **Date**: 2026-12-28  
 > **Branch**: `main`  
 > **Primary Reference Docs**: [`INTENT.md`](../INTENT.md) · [`DESIGN.md`](../DESIGN.md) · [`docs/iterative-refactor-plan.md`](./iterative-refactor-plan.md) · [`docs/architecture-review-report.md`](./architecture-review-report.md) · [`ROADMAP.md`](../ROADMAP.md) · [`README.md`](../README.md)
 
@@ -55,14 +55,14 @@ The full 9-iteration architectural hardening refactor planned in [`docs/iterativ
 
 ---
 
-## 3. Completed OpenSpec Changes (Ready to Archive)
+## 3. Completed & Archived OpenSpec Changes
 
-- **Container Daemon & Tailscale Self-Hosting** (`openspec/changes/container-daemon-tailscale-hosting/`, commits `4cf6ebb`, `c80eda6`, `4871fca`):
+- **Container Daemon & Tailscale Self-Hosting** (archived `openspec/changes/archive/2026-12-28-container-daemon-tailscale-hosting/`, commits `4cf6ebb`, `c80eda6`, `4871fca`, archived `c039534`):
   - Implemented `DaemonRuntimeStatus` + wake/clock/backoff helpers (`backend/app/workers/daemon_runtime.py`), `/healthz` + `/readyz`, cooperative `SIGTERM` shutdown with `ws_manager.close_all(1001)`, sleep/wake gap detection in `timer_sweeper.py`, persistent capped-backoff WS reconnect, right-sized DB pool + concurrent timeout-bounded `ws_manager.broadcast()`, hardened non-root Dockerfiles + Nginx config, `compose.daemon.yaml` / `compose.podman.yaml`, `scripts/daemon.sh`, and automated ≥ 8-instance concurrency tests (`backend/tests/test_concurrency.py`).
   - Hardened Podman compatibility (`4871fca`): switched backend healthcheck to `CMD-SHELL` (avoiding Podman argument splitting) and made `scripts/daemon.sh` `--no-build` empty-array expansion Bash 3.2-safe on macOS.
   - **Local Daemon Active**: Running on Podman (`chores-daemon-db`, `chores-daemon-backend`, `chores-daemon-frontend` healthy on `http://127.0.0.1:3000`, alongside `job-agent` on `:8080`) with macOS LaunchAgent `com.sabetsain.chore-tracking` installed.
 
-- **Carbon v11 Design System Overhaul** (`openspec/changes/carbon-design-system-overhaul/`, commit `7661cdb`):
+- **Carbon v11 Design System Overhaul** (archived `openspec/changes/archive/2026-12-28-carbon-design-system-overhaul/`, commit `7661cdb`, archived `c039534`):
   - **Backend**: Added `DELETE /api/v1/appliances/{appliance_id}` (`204 No Content`, `passive_deletes=True` cascade on `Appliance.state_logs`, `APPLIANCE_DELETED` WS event) and shared `UtcDatetime` ISO 8601 UTC serializer across all `*Out` schemas.
   - **Frontend**: Migrated 100% of views and modals to official `@carbon/react`, `@carbon/styles`, and `@carbon/icons-react` (`g10` light / `g100` dark with root `.cds--g10`/`.cds--g100` portal zones and `<Layer>` nesting), `48px` canonical dark `<Header>` (`.cds--g100`) + semantic mobile bottom 3-tab `<nav>`, `parseUtcDate()` UTC normalization, flush CSS Grid tile tracks, calm Sentence-case `<Tag>`s, `<OverflowMenu>` progressive disclosure with lifted danger `<Modal>`s, single-CTA `single_weekly` chores, 1-tap `continuous_duty` logging (`+ Log Duty` + `Log with note`) with geometric SVG `TallyCounter`, `ChoreReassignModal`, Carbon `<Toggle>` Settings, and `<ToastNotification lowContrast />`.
   - **Cleanup & Docs**: Uninstalled `roughjs`, `framer-motion`, `lucide-react`, Tailwind CSS/PostCSS/Autoprefixer/tailwind-merge; deleted legacy `stationery/` (except `TallyCounter`), superseded `ui/` wrappers, and Tailwind configs; aligned `INTENT.md`, `index.html`, `manifest.json`, and `README.md`.
@@ -76,9 +76,9 @@ The full 9-iteration architectural hardening refactor planned in [`docs/iterativ
 
 ## 4. Next Steps
 
-- Archive completed OpenSpec changes (`container-daemon-tailscale-hosting` and `carbon-design-system-overhaul`) via `/openspec-bulk-archive-change` whenever ready.
 - Optional mobile accessibility polish: Carbon's `PasswordInput` visibility eye toggle inside the optional PIN field on Onboarding currently lacks an accessible label in the accessibility tree.
 - Optional mobile remote access: enable Tailscale Serve (`./scripts/daemon.sh tailscale-enable`, or `tailscale serve --bg --https=8443 http://127.0.0.1:3000` if port `443` is already used by `job-agent`) and set `CORS_ORIGIN_REGEX` in `.env`.
+- Next product exploration (if desired): start an OpenSpec proposal for `ROADMAP.md` Phase 2 (Culinary & Smart Pantry), Phase 3 (Digital Kitchen Bench), or Phase 4 (Chore Economics & Proof), designed for IBM Carbon v11 (`DESIGN.md`).
 
 ---
 
