@@ -1,4 +1,5 @@
 import {
+  AppMeta,
   Appliance,
   ApplianceCreate,
   ApplianceState,
@@ -110,6 +111,8 @@ export const api = {
     }),
 
   getMe: () => request<MemberMe>('/members/me'),
+
+  getAppMeta: () => request<AppMeta>('/meta'),
 
   updateMyStatus: (data: { status: 'active' | 'away'; away_until?: string | null }) =>
     request<Member>('/members/me/status', {

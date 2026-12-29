@@ -137,13 +137,15 @@ describe('useHouseholdWebSocket hook (Iteration 6)', () => {
     expect(MockWebSocket.instances).toHaveLength(1);
   });
 
-  it('stops retrying without logout on close code 4003', async () => {
+  it('stops retrying without logout and refreshes app-meta + household on close code 4003', async () => {
     const onUnauthorized = vi.fn();
+    const onHouseholdChanged = vi.fn();
     renderHook(() =>
       useHouseholdWebSocket({
         householdId: 'h-100',
         token: 'jwt',
         queryClient,
+        onHouseholdChanged,
         onUnauthorized,
       })
     );
@@ -159,7 +161,35 @@ describe('useHouseholdWebSocket hook (Iteration 6)', () => {
     await flushPromises();
 
     expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['app-meta'] });
+    expect(onHouseholdChanged).toHaveBeenCalledTimes(1);
     expect(MockWebSocket.instances).toHaveLength(1);
+  });
+
+  it('stops retrying without logout and refreshes app-meta + household when ticket request returns 403', async () => {
+    vi.mocked(api.createWsTicket).mockRejectedValueOnce(new ApiError(403, 'Forbidden'));
+    const onUnauthorized = vi.fn();
+    const onHouseholdChanged = vi.fn();
+
+    renderHook(() =>
+      useHouseholdWebSocket({
+        householdId: 'h-100',
+        token: 'jwt',
+        queryClient,
+        onHouseholdChanged,
+        onUnauthorized,
+      })
+    );
+    await flushPromises();
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['app-meta'] });
+    expect(onHouseholdChanged).toHaveBeenCalledTimes(1);
+    expect(MockWebSocket.instances).toHaveLength(0);
   });
 
   it('stops retrying and calls onUnauthorized when ticket request returns 401', async () => {
@@ -259,6 +289,7 @@ describe('useHouseholdWebSocket hook (Iteration 6)', () => {
     expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['appliances'] });
     expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['chores'] });
     expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['members'] });
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['app-meta'] });
     expect(onHouseholdChanged).toHaveBeenCalledTimes(1);
   });
 

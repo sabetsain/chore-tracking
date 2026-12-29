@@ -138,12 +138,19 @@ Key daemon variables in `.env`:
 
 ```bash
 ./scripts/daemon.sh start             # Validates .env/JWT_SECRET and runs compose up -d --build
-./scripts/daemon.sh start --no-build  # Start without rebuilding images
-./scripts/daemon.sh status            # Engine info, container states, /healthz, and /readyz
-./scripts/daemon.sh logs              # Follow logs for all services (--tail=100)
+./scripts/daemon.sh start --no-build  # Start production without rebuilding images
+./scripts/daemon.sh prod              # Switch back to production from test mode (--no-build default)
+./scripts/daemon.sh prod --build      # Switch back to production and rebuild images
+./scripts/daemon.sh test              # Validate & build isolated chores-daemon-test stack, then switch
+./scripts/daemon.sh test --source <path> # Test another local branch or git worktree against prod topology
+./scripts/daemon.sh test --reset-db   # Wipe test DB volume before starting test stack
+./scripts/daemon.sh test --no-build   # Start test stack without rebuilding test images
+./scripts/daemon.sh test-reset        # Remove test containers and chores-daemon-test_postgres_daemon_data
+./scripts/daemon.sh status            # Active mode, engine, container states, /healthz, and /readyz
+./scripts/daemon.sh logs              # Follow logs for all services in active stack (--tail=100)
 ./scripts/daemon.sh logs backend      # Follow logs for one service (db, backend, frontend)
-./scripts/daemon.sh restart           # Restart stack cleanly (or: restart backend)
-./scripts/daemon.sh stop              # Stop stack (preserves postgres_daemon_data volume)
+./scripts/daemon.sh restart           # Restart active stack cleanly (in-place in test mode; or: restart backend)
+./scripts/daemon.sh stop              # Stop test and production stacks (preserves data volumes)
 ```
 
 Equivalent direct Compose commands:
@@ -155,6 +162,13 @@ podman compose -f compose.daemon.yaml -f compose.podman.yaml up -d --build
 # Docker
 docker compose -f compose.daemon.yaml up -d --build
 ```
+
+#### Pre-Merge Test Mode Safety Guarantees
+
+- **Strict Isolation**: `test` mode runs under `-p chores-daemon-test` (`compose.daemon.test.yaml`) with dedicated containers (`chores-daemon-test-{db,backend,frontend}`), its own PostgreSQL volume (`chores-daemon-test_postgres_daemon_data`), and a separate session cookie (`chores_session_test`) so production data and logins are never touched.
+- **Zero-Downtime Pre-Flight**: `daemon.sh test` validates Compose `config` and builds test images (including `--source <path>` worktrees, with `.env` fallback to `PRIMARY_REPO_ROOT`) *before* stopping production — invalid paths or broken builds abort safely with production still running.
+- **Reboot & Backup Safety**: Test containers set quoted `restart: "no"` and `daemon.sh install` anchors auto-start to `PRIMARY_REPO_ROOT`, so OS reboots recover to `production`. `backup` refuses to run unless production `chores-daemon-db` is running, and `restart` operates in-place while in `test` mode.
+- **UI Indicator & Self-Heal**: When `APP_MODE=test`, `<Header>` and `Onboarding` render a `magenta` Carbon `Test env` `<Tag>` whose tooltip displays `APP_GIT_REF`. Open browser tabs/PWAs auto-reload when `app_mode` changes (`production` ↔ `test`) and re-sync Web Push subscriptions once per session upon returning to `production`.
 
 ### 3. OS Login Auto-Start
 
@@ -182,7 +196,7 @@ Make sure `CORS_ORIGIN_REGEX` in `.env` allows your MagicDNS hostname if cross-o
 
 ### 5. On-Demand Database Backup & Restore
 
-Create a timestamped gzipped `pg_dump` in `./backups/` without stopping the running server:
+Create a timestamped gzipped `pg_dump` in `./backups/` without stopping the running server (refuses to run unless production `chores-daemon-db` is running; switch back with `./scripts/daemon.sh prod` if `test` mode is active):
 
 ```bash
 ./scripts/daemon.sh backup
@@ -203,7 +217,7 @@ gunzip -c backups/chore_tracking_<timestamp>.sql.gz \
 
 ### 6. Troubleshooting
 
-- **Probes**: `GET http://127.0.0.1:3000/healthz` returns `200` with live daemon state (`starting`, `running`, `degraded`, `stopping`), `db_ok`, `sweeper_ok`, `active_ws_connections`, `last_sweep_at`, `last_wake_at`, and `last_error`. `GET /readyz` returns `200` only when DB and sweeper are healthy (`503` otherwise).
+- **Probes**: `GET http://127.0.0.1:3000/healthz` returns `200` with live daemon state (`starting`, `running`, `degraded`, `stopping`), `db_ok`, `sweeper_ok`, `active_ws_connections`, `last_sweep_at`, `last_wake_at`, `last_error`, `app_mode`, `git_ref`, and `boot_id`. `GET /readyz` returns `200` only when DB and sweeper are healthy (`503` otherwise). Unauthenticated `GET /api/v1/meta` returns `{app_mode, git_ref, boot_id}`; all three endpoints send `Cache-Control: no-store`.
 - **Startup fails with `JWT_SECRET` error**: Ensure `.env` exists and `JWT_SECRET` is neither empty nor `dev_jwt_secret_key_change_in_production` (`openssl rand -hex 32`).
 - **Sleep / wake recovery**: After waking the laptop, the timer sweeper detects elapsed sleep gaps (`> WAKE_GAP_THRESHOLD_SECONDS`), updates `last_wake_at`, and runs an immediate catch-up sweep. Open browser tabs/tablets automatically reconnect via capped backoff (30s + jitter). If the DB is still resuming, `/readyz` temporarily returns `503` (`state="degraded"`) until connectivity recovers.
 - **Inspect logs**: `./scripts/daemon.sh logs backend` or `./scripts/daemon.sh status`.
@@ -384,7 +398,8 @@ DATABASE_URL=postgresql+asyncpg://chores:chores_secret@localhost:5433/chores_db
 |---|---|---|
 | `POST` | `/api/v1/ws/ticket` | Issue single-use 30s WebSocket auth ticket |
 | `WS` | `/api/v1/ws/{household_id}?ticket={ticket}` | Real-time WebSocket connection for live event streaming |
-| `GET` | `/healthz` / `/readyz` | Liveness and readiness probes (DB + timer sweeper status) |
+| `GET` | `/healthz` / `/readyz` | Liveness and readiness probes (DB + timer sweeper status + runtime mode metadata) |
+| `GET` | `/api/v1/meta` | Unauthenticated runtime metadata (`app_mode`, `git_ref`, `boot_id`; `Cache-Control: no-store`) |
 | `GET` | `/api/v1/push/vapid-public-key` | Retrieve server's public VAPID key |
 | `POST` | `/api/v1/push/subscribe` | Register browser push subscription |
 | `DELETE` | `/api/v1/push/unsubscribe` | Remove browser push subscription |
@@ -403,10 +418,10 @@ DATABASE_URL=postgresql+asyncpg://chores:chores_secret@localhost:5433/chores_db
 Both backend and frontend are built strictly following Test-Driven Development (TDD):
 
 ```bash
-# Backend pytest suite (209 tests covering models, CRUD, auth, rotations, UTC schemas, push, websockets, & concurrency)
+# Backend pytest suite (263 tests covering models, CRUD, auth, rotations, UTC schemas, push, websockets, daemon runtime/CLI, & concurrency)
 backend/.venv/bin/pytest backend/tests -v
 
-# Frontend Vitest suite (185 tests across 35 suites covering Carbon v11 UI, hooks, modals, & utilities)
+# Frontend Vitest suite (211 tests across 36 suites covering Carbon v11 UI, hooks, modals, & utilities)
 npm --prefix frontend test -- --run
 
 # Frontend TypeScript check & production build

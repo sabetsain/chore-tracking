@@ -64,6 +64,7 @@ Status indicators are **read-only outputs** rendered with Carbon `<Tag>` using *
 | **Chore: Away Member (Pool)** | `<Name> (Away)` | `purple` | Claimable while roommate is away |
 | **Chore: Unassigned (Pool)** | `Unassigned` | `cool-gray` | Claimable open duty |
 | **Role: Admin** | `Admin` | `blue` (size `sm`) | Household administrator |
+| **Environment: Test Mode (`app_mode === "test"`)** | `Test env` | `magenta` (size `sm`) | Isolated daemon test environment indicator in `<Header>` and `Onboarding`, wrapped in `<span className="chores-test-env-badge" title={...}>` (tooltip shows `git_ref`; omitted in `production` mode) |
 
 ---
 

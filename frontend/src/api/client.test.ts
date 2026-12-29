@@ -134,4 +134,25 @@ describe('api/client', () => {
     expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/push/unsubscribe?all=true');
     expect(fetchMock.mock.calls[1][1].body).toBeUndefined();
   });
+
+  it('fetches runtime app metadata via GET /api/v1/meta with same-origin credentials', async () => {
+    const meta = {
+      app_mode: 'test' as const,
+      git_ref: 'feat/test-env@abc1234',
+      boot_id: 'boot-uuid-1',
+    };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(meta), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const res = await api.getAppMeta();
+    expect(res).toEqual(meta);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/meta',
+      expect.objectContaining({ credentials: 'same-origin' })
+    );
+  });
 });

@@ -28,6 +28,14 @@ export interface AuthResponse {
   household: Household;
 }
 
+export type AppMode = 'production' | 'test';
+
+export interface AppMeta {
+  app_mode: AppMode;
+  git_ref: string | null;
+  boot_id: string;
+}
+
 export type ApplianceType = 'dishwasher' | 'washer' | 'dryer' | 'custom' | string;
 export type ApplianceState = 'empty' | 'dirty' | 'running' | 'needs_attention' | 'clean' | 'clean_needs_emptying';
 

@@ -208,4 +208,78 @@ describe('Header Component', () => {
     await user.click(document.body);
     expect(accountBtn).toHaveAttribute('aria-expanded', 'false');
   });
+
+  it('renders Test env badge outside HeaderName with gitRef tooltip when appMode="test" without Tag title deprecation warning', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      renderHeader({
+        household: mockHousehold,
+        member: mockActiveMember,
+        activeTab: 'appliances',
+        onTabChange: vi.fn(),
+        appMode: 'test',
+        gitRef: 'feat/x@abc1234',
+      });
+
+      const badgeWrapper = screen.getByTitle('Test env (feat/x@abc1234)');
+      expect(badgeWrapper.tagName).toBe('SPAN');
+      expect(badgeWrapper).toHaveClass('chores-test-env-badge');
+      expect(within(badgeWrapper).getByText('Test env')).toBeInTheDocument();
+
+      const headerNameLink = screen.getByRole('link', { name: 'Sunset Villa' });
+      expect(headerNameLink).not.toContainElement(badgeWrapper);
+
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('falls back to "Test env" tooltip when appMode="test" and gitRef is null', () => {
+    renderHeader({
+      household: mockHousehold,
+      member: mockActiveMember,
+      activeTab: 'appliances',
+      onTabChange: vi.fn(),
+      appMode: 'test',
+      gitRef: null,
+    });
+
+    const badgeWrappers = document.querySelectorAll('span.chores-test-env-badge');
+    expect(badgeWrappers).toHaveLength(1);
+    expect(badgeWrappers[0]).toHaveAttribute('title', 'Test env');
+    expect(within(badgeWrappers[0] as HTMLElement).getByText('Test env')).toBeInTheDocument();
+  });
+
+  it('omits Test env badge when appMode="production" or omitted', () => {
+    const { rerender } = renderHeader({
+      household: mockHousehold,
+      member: mockActiveMember,
+      activeTab: 'appliances',
+      onTabChange: vi.fn(),
+      appMode: 'production',
+      gitRef: 'main@123',
+    });
+
+    expect(screen.queryByText('Test env')).not.toBeInTheDocument();
+
+    rerender(
+      <ThemeProvider>
+        <AudioProvider>
+          <Header
+            household={mockHousehold}
+            member={mockActiveMember}
+            activeTab="appliances"
+            onTabChange={vi.fn()}
+          />
+        </AudioProvider>
+      </ThemeProvider>
+    );
+
+    expect(screen.queryByText('Test env')).not.toBeInTheDocument();
+  });
 });

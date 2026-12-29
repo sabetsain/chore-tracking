@@ -107,7 +107,10 @@ async def health_check():
 
 @app.get("/healthz")
 async def healthz():
-    return daemon_runtime.snapshot(active_ws_connections=ws_manager.active_count)
+    return JSONResponse(
+        content=daemon_runtime.snapshot(active_ws_connections=ws_manager.active_count),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/readyz")
@@ -132,7 +135,28 @@ async def readyz(db: AsyncSession = Depends(get_db)):
             snapshot["state"] = "degraded"
         snapshot["status"] = snapshot["state"]
         snapshot["last_error"] = db_error
-        return JSONResponse(status_code=503, content=snapshot)
+        return JSONResponse(
+            status_code=503,
+            content=snapshot,
+            headers={"Cache-Control": "no-store"},
+        )
 
     status_code = 200 if snapshot["ready"] else 503
-    return JSONResponse(status_code=status_code, content=snapshot)
+    return JSONResponse(
+        status_code=status_code,
+        content=snapshot,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/v1/meta")
+async def app_meta():
+    snapshot = daemon_runtime.snapshot(active_ws_connections=ws_manager.active_count)
+    return JSONResponse(
+        content={
+            "app_mode": snapshot["app_mode"],
+            "git_ref": snapshot["git_ref"],
+            "boot_id": snapshot["boot_id"],
+        },
+        headers={"Cache-Control": "no-store"},
+    )

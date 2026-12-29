@@ -27,4 +27,5 @@
 - Leave git worktrees intact; the user manages worktree cleanup manually.
 
 ## 7. Local Daemon Deployment (Tailscale)
+- Before merging changes to `main`, you can test a feature branch or git worktree against the real containerized daemon/Tailscale topology without touching production data or cookies: run `./scripts/daemon.sh test` (or `./scripts/daemon.sh test --source <path>`, adding `--reset-db` for a clean test DB), verify the `Test env` badge and `./scripts/daemon.sh status`, and switch back with `./scripts/daemon.sh prod` (or wipe test data via `./scripts/daemon.sh test-reset`).
 - After merging or committing changes to `main` that affect `frontend/`, `backend/`, or container config, rebuild and restart the Tailscale-serving daemon containers with `./scripts/daemon.sh start` and verify health with `./scripts/daemon.sh status`.

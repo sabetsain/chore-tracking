@@ -8,6 +8,30 @@
   height: 48px;
 }
 
+.chores-header .cds--header__name {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chores-header .cds--header__name > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chores-test-env-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-inline-start: 0.25rem;
+}
+
+.chores-test-env-badge .cds--tag {
+  margin: 0;
+  white-space: nowrap;
+}
+
 .chores-header-nav.cds--header__nav {
   display: none;
 }

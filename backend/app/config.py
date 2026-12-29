@@ -8,6 +8,8 @@ DEFAULT_DEV_JWT_SECRET = "dev_jwt_secret_key_change_in_production"
 
 class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
+    APP_MODE: Literal["production", "test"] = "production"
+    APP_GIT_REF: Optional[str] = None
     CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://localhost:3000"]
     CORS_ORIGIN_REGEX: Optional[str] = None
     FORWARDED_ALLOW_IPS: str = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
@@ -35,6 +37,14 @@ class Settings(BaseSettings):
     @field_validator("CORS_ORIGIN_REGEX", mode="before")
     @classmethod
     def normalize_cors_origin_regex(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        stripped = str(value).strip()
+        return stripped or None
+
+    @field_validator("APP_GIT_REF", mode="before")
+    @classmethod
+    def normalize_app_git_ref(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
         stripped = str(value).strip()

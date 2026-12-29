@@ -1,11 +1,39 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO_ROOT"
+CALLER_PWD="$(pwd)"
+SCRIPT_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-ENV_FILE="${REPO_ROOT}/.env"
-BACKUP_DIR="${REPO_ROOT}/backups"
+resolve_primary_repo_root() {
+    local script_root="$1"
+    local common_dir=""
+    if command -v git >/dev/null 2>&1; then
+        common_dir="$(git -C "$script_root" rev-parse --git-common-dir 2>/dev/null || true)"
+    fi
+    if [ -n "$common_dir" ]; then
+        if [ "${common_dir#/}" = "$common_dir" ]; then
+            common_dir="$(cd "$script_root" && cd "$common_dir" && pwd)"
+        else
+            common_dir="$(cd "$common_dir" && pwd)"
+        fi
+        (cd "$common_dir/.." && pwd)
+    else
+        printf '%s' "$script_root"
+    fi
+}
+
+PRIMARY_REPO_ROOT="$(resolve_primary_repo_root "$SCRIPT_REPO_ROOT")"
+
+if [ -f "${SCRIPT_REPO_ROOT}/.env" ]; then
+    ENV_FILE="${SCRIPT_REPO_ROOT}/.env"
+elif [ -f "${PRIMARY_REPO_ROOT}/.env" ]; then
+    ENV_FILE="${PRIMARY_REPO_ROOT}/.env"
+else
+    ENV_FILE="${PRIMARY_REPO_ROOT}/.env"
+fi
+
+BACKUP_DIR="${PRIMARY_REPO_ROOT}/backups"
+TEST_PROJECT_NAME="chores-daemon-test"
 
 LAUNCHD_LABEL="com.sabetsain.chore-tracking"
 LAUNCHD_PLIST="${HOME}/Library/LaunchAgents/${LAUNCHD_LABEL}.plist"
@@ -64,7 +92,42 @@ get_config() {
 APP_PORT="$(get_config "APP_PORT" "3000")"
 ENGINE=""
 COMPOSE_CMD=()
-COMPOSE_FILES=()
+PROD_COMPOSE_FILES=()
+TEST_COMPOSE_FILES=()
+
+resolve_compose_file() {
+    local preferred_root="$1"
+    local filename="$2"
+    if [ -f "${preferred_root}/${filename}" ]; then
+        printf '%s/%s' "$preferred_root" "$filename"
+    else
+        printf '%s/%s' "$PRIMARY_REPO_ROOT" "$filename"
+    fi
+}
+
+resolve_prod_compose_files() {
+    local base_file="${PRIMARY_REPO_ROOT}/compose.daemon.yaml"
+    local podman_file="${PRIMARY_REPO_ROOT}/compose.podman.yaml"
+    if [ "$ENGINE" = "podman" ]; then
+        PROD_COMPOSE_FILES=(-f "$base_file" -f "$podman_file")
+    else
+        PROD_COMPOSE_FILES=(-f "$base_file")
+    fi
+}
+
+resolve_test_compose_files() {
+    local source_root="${1:-$SCRIPT_REPO_ROOT}"
+    local base_file podman_file test_file
+    base_file="$(resolve_compose_file "$source_root" "compose.daemon.yaml")"
+    podman_file="$(resolve_compose_file "$source_root" "compose.podman.yaml")"
+    test_file="$(resolve_compose_file "$source_root" "compose.daemon.test.yaml")"
+
+    if [ "$ENGINE" = "podman" ]; then
+        TEST_COMPOSE_FILES=(-f "$base_file" -f "$podman_file" -f "$test_file")
+    else
+        TEST_COMPOSE_FILES=(-f "$base_file" -f "$test_file")
+    fi
+}
 
 detect_engine() {
     local requested="${CONTAINER_ENGINE:-}"
@@ -108,15 +171,78 @@ detect_engine() {
 
     if [ "$ENGINE" = "podman" ]; then
         COMPOSE_CMD=(podman compose)
-        COMPOSE_FILES=(-f compose.daemon.yaml -f compose.podman.yaml)
     else
         COMPOSE_CMD=(docker compose)
-        COMPOSE_FILES=(-f compose.daemon.yaml)
+    fi
+    resolve_prod_compose_files
+}
+
+run_prod_compose() {
+    local env_file_args=()
+    if [ -f "$ENV_FILE" ]; then
+        env_file_args=(--env-file "$ENV_FILE")
+    fi
+    (
+        cd "$PRIMARY_REPO_ROOT"
+        "${COMPOSE_CMD[@]}" ${env_file_args[@]+"${env_file_args[@]}"} "${PROD_COMPOSE_FILES[@]}" ${1+"$@"}
+    )
+}
+
+run_test_compose() {
+    local env_file_args=()
+    if [ -f "$ENV_FILE" ]; then
+        env_file_args=(--env-file "$ENV_FILE")
+    fi
+    (
+        cd "$PRIMARY_REPO_ROOT"
+        "${COMPOSE_CMD[@]}" -p "$TEST_PROJECT_NAME" ${env_file_args[@]+"${env_file_args[@]}"} "${TEST_COMPOSE_FILES[@]}" ${1+"$@"}
+    )
+}
+
+list_running_chore_containers() {
+    "${ENGINE}" ps --format '{{.Names}}' 2>/dev/null \
+        | grep -E '^chores-daemon-(test-)?(db|backend|frontend)$' || true
+}
+
+detect_active_mode() {
+    local running
+    running="$(list_running_chore_containers)"
+    if printf '%s\n' "$running" | grep -q '^chores-daemon-test-'; then
+        printf 'test'
+    elif printf '%s\n' "$running" | grep -q '^chores-daemon-'; then
+        printf 'production'
+    else
+        printf 'stopped'
     fi
 }
 
-run_compose() {
-    "${COMPOSE_CMD[@]}" "${COMPOSE_FILES[@]}" "$@"
+is_prod_db_running() {
+    local running
+    running="$("${ENGINE}" ps --format '{{.Names}}' 2>/dev/null || true)"
+    printf '%s\n' "$running" | grep -qx 'chores-daemon-db'
+}
+
+resolve_git_ref() {
+    local dir="$1"
+    if ! command -v git >/dev/null 2>&1; then
+        return 0
+    fi
+    if ! git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        return 0
+    fi
+    local sha branch dirty=""
+    sha="$(git -C "$dir" rev-parse --short HEAD 2>/dev/null || true)"
+    if [ -z "$sha" ]; then
+        return 0
+    fi
+    branch="$(git -C "$dir" symbolic-ref --short HEAD 2>/dev/null || true)"
+    if [ -z "$branch" ]; then
+        branch="detached"
+    fi
+    if [ -n "$(git -C "$dir" status --porcelain 2>/dev/null || true)" ]; then
+        dirty="+dirty"
+    fi
+    printf '%s@%s%s' "$branch" "$sha" "$dirty"
 }
 
 check_env_and_secret() {
@@ -218,17 +344,29 @@ print_usage() {
 Usage: ./scripts/daemon.sh <command> [options]
 
 Thin host lifecycle CLI for the Household Coordination container daemon stack
-(compose.daemon.yaml + compose.podman.yaml when using Podman).
+(compose.daemon.yaml + compose.podman.yaml when using Podman;
+compose.daemon.test.yaml overlay for isolated test mode).
 
 Commands:
-  start [--no-build]   Validate .env / JWT_SECRET and start the daemon stack
-                       (default: up -d --build; pass --no-build to skip rebuild)
-  stop                 Stop and remove daemon containers (data volume preserved)
-  restart [service]    Restart the daemon stack (or a single named service)
-  status               Show detected engine, container states, /healthz, and /readyz
-  logs [service]       Follow container logs (--tail=100) for all or one service
-  backup               Stream a timestamped pg_dump.sql.gz into ./backups/
-  install              Install and enable OS login auto-start
+  start [--build|--no-build]
+                       Validate .env / JWT_SECRET, stop any test stack, and start
+                       production (default: up -d --build)
+  prod [--build|--no-build]
+                       Switch back to production from test mode
+                       (default: up -d --no-build for rapid rollback)
+  test [--source <path>] [--reset-db] [--no-build]
+                       Pre-flight validate & build isolated test stack, stop
+                       production (preserving prod DB), and start chores-daemon-test
+  test-reset           Remove test containers and chores-daemon-test_postgres_daemon_data
+                       (production containers and volume untouched)
+  stop                 Stop and remove both test and production daemon containers
+                       (data volumes preserved)
+  restart [service]    Restart the active stack (in-place in test mode) or a service
+  status               Show active mode, engine, active containers, /healthz, /readyz
+  logs [service]       Follow container logs (--tail=100) for the active stack
+  backup               Stream a timestamped pg_dump.sql.gz of production DB into
+                       ./backups/ (refuses unless chores-daemon-db is running)
+  install              Install and enable OS login auto-start anchored to primary repo
                        (macOS launchd LaunchAgent or Linux systemd --user)
   uninstall            Disable and remove OS login auto-start unit
   tailscale-enable     Run 'tailscale serve --bg http://127.0.0.1:<APP_PORT>'
@@ -242,18 +380,28 @@ Environment overrides:
 EOF
 }
 
-cmd_start() {
-    local build_flag=(--build)
-    for arg in "$@"; do
-        case "$arg" in
+cmd_start_prod_common() {
+    local default_build="$1"
+    local cmd_name="$2"
+    shift 2
+
+    local build_flag=()
+    if [ "$default_build" -eq 1 ]; then
+        build_flag=(--build)
+    fi
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
             --no-build)
                 build_flag=()
+                shift
                 ;;
             --build)
                 build_flag=(--build)
+                shift
                 ;;
             *)
-                echo "Error: Unknown option for 'start': ${arg}" >&2
+                echo "Error: Unknown option for '${cmd_name}': ${1}" >&2
                 exit 1
                 ;;
         esac
@@ -261,51 +409,220 @@ cmd_start() {
 
     check_env_and_secret
     detect_engine
+    resolve_test_compose_files "$SCRIPT_REPO_ROOT"
 
-    echo "Starting daemon stack with ${ENGINE} (${COMPOSE_FILES[*]})..."
-    run_compose up -d ${build_flag[@]+"${build_flag[@]}"}
+    echo "Ensuring test daemon stack is stopped (${TEST_PROJECT_NAME})..."
+    run_test_compose down || true
+
+    echo "Starting production daemon stack with ${ENGINE} (${PROD_COMPOSE_FILES[*]})..."
+    run_prod_compose up -d ${build_flag[@]+"${build_flag[@]}"}
     echo "Daemon stack started on http://127.0.0.1:${APP_PORT}"
+}
+
+cmd_start() {
+    cmd_start_prod_common 1 "start" ${1+"$@"}
+}
+
+cmd_prod() {
+    cmd_start_prod_common 0 "prod" ${1+"$@"}
+}
+
+cmd_test() {
+    local source_arg=""
+    local reset_db=0
+    local do_build=1
+
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --source)
+                if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+                    echo "Error: '--source' requires a directory path." >&2
+                    exit 1
+                fi
+                source_arg="$2"
+                shift 2
+                ;;
+            --source=*)
+                source_arg="${1#--source=}"
+                if [ -z "$source_arg" ]; then
+                    echo "Error: '--source=' requires a non-empty directory path." >&2
+                    exit 1
+                fi
+                shift
+                ;;
+            --reset-db)
+                reset_db=1
+                shift
+                ;;
+            --no-build)
+                do_build=0
+                shift
+                ;;
+            *)
+                echo "Error: Unknown option for 'test': ${1}" >&2
+                exit 1
+                ;;
+        esac
+    done
+
+    local source_root
+    if [ -n "$source_arg" ]; then
+        if [ "${source_arg#/}" = "$source_arg" ]; then
+            if [ ! -d "${CALLER_PWD}/${source_arg}" ]; then
+                echo "Error: Source directory does not exist: ${source_arg}" >&2
+                exit 1
+            fi
+            source_root="$(cd "${CALLER_PWD}/${source_arg}" && pwd)"
+        else
+            if [ ! -d "$source_arg" ]; then
+                echo "Error: Source directory does not exist: ${source_arg}" >&2
+                exit 1
+            fi
+            source_root="$(cd "$source_arg" && pwd)"
+        fi
+    else
+        source_root="$SCRIPT_REPO_ROOT"
+    fi
+
+    if [ ! -f "${source_root}/backend/Dockerfile" ]; then
+        echo "Error: Missing ${source_root}/backend/Dockerfile." >&2
+        exit 1
+    fi
+    if [ ! -f "${source_root}/frontend/Dockerfile" ]; then
+        echo "Error: Missing ${source_root}/frontend/Dockerfile." >&2
+        exit 1
+    fi
+
+    check_env_and_secret
+    detect_engine
+    resolve_test_compose_files "$source_root"
+
+    export TEST_BACKEND_CONTEXT="${source_root}/backend"
+    export TEST_FRONTEND_CONTEXT="${source_root}/frontend"
+    APP_GIT_REF="$(resolve_git_ref "$source_root")"
+    export APP_GIT_REF
+
+    echo "Validating test Compose configuration (${ENGINE})..."
+    run_test_compose config >/dev/null
+
+    if [ "$do_build" -eq 1 ]; then
+        echo "Building test images from ${source_root} (production remains running)..."
+        run_test_compose build
+    fi
+
+    echo "Stopping production daemon stack (chores_postgres_daemon_data preserved)..."
+    run_prod_compose down || true
+
+    if [ "$reset_db" -eq 1 ]; then
+        echo "Resetting test database volume (chores-daemon-test_postgres_daemon_data)..."
+        run_test_compose down -v
+    fi
+
+    echo "Starting test daemon stack (${TEST_PROJECT_NAME}) with ${ENGINE}..."
+    run_test_compose up -d --no-build
+    echo "Test daemon stack started on http://127.0.0.1:${APP_PORT} (APP_GIT_REF=${APP_GIT_REF:-none})"
+}
+
+cmd_test_reset() {
+    if [ "$#" -gt 0 ]; then
+        echo "Error: Unknown option for 'test-reset': ${1}" >&2
+        exit 1
+    fi
+    detect_engine
+    resolve_test_compose_files "$SCRIPT_REPO_ROOT"
+    echo "Resetting test daemon stack and volume (${TEST_PROJECT_NAME})..."
+    run_test_compose down -v
+    echo "Test daemon stack and chores-daemon-test_postgres_daemon_data removed (production untouched)."
 }
 
 cmd_stop() {
     detect_engine
+    resolve_test_compose_files "$SCRIPT_REPO_ROOT"
     echo "Stopping daemon stack (${ENGINE})..."
-    run_compose down
+    run_test_compose down || true
+    run_prod_compose down || true
     echo "Daemon stack stopped. (Volume postgres_daemon_data preserved)"
 }
 
 cmd_restart() {
     check_env_and_secret
     detect_engine
-    if [ "$#" -gt 0 ]; then
-        echo "Restarting service(s) $* (${ENGINE})..."
-        run_compose restart "$@"
+    local mode
+    mode="$(detect_active_mode)"
+
+    if [ "$mode" = "test" ]; then
+        resolve_test_compose_files "$SCRIPT_REPO_ROOT"
+        if [ "$#" -gt 0 ]; then
+            echo "Restarting test service(s) $* in-place (${ENGINE})..."
+            run_test_compose restart ${1+"$@"}
+        else
+            echo "Restarting test daemon stack in-place (${ENGINE})..."
+            run_test_compose restart
+        fi
+        echo "Test daemon stack restarted."
     else
-        echo "Restarting daemon stack (${ENGINE})..."
-        run_compose down
-        run_compose up -d
+        if [ "$#" -gt 0 ]; then
+            echo "Restarting service(s) $* (${ENGINE})..."
+            run_prod_compose restart ${1+"$@"}
+        else
+            echo "Restarting daemon stack (${ENGINE})..."
+            run_prod_compose down
+            run_prod_compose up -d
+        fi
+        echo "Daemon stack restarted."
     fi
-    echo "Daemon stack restarted."
 }
 
 cmd_status() {
     detect_engine
+    local mode
+    mode="$(detect_active_mode)"
+    echo "Mode: ${mode}"
     echo "Engine: ${ENGINE}"
-    echo "Compose: ${COMPOSE_CMD[*]} ${COMPOSE_FILES[*]}"
+    if [ "$mode" = "test" ]; then
+        resolve_test_compose_files "$SCRIPT_REPO_ROOT"
+        echo "Compose: ${COMPOSE_CMD[*]} -p ${TEST_PROJECT_NAME} ${TEST_COMPOSE_FILES[*]}"
+    else
+        echo "Compose: ${COMPOSE_CMD[*]} ${PROD_COMPOSE_FILES[*]}"
+    fi
     echo "App URL: http://127.0.0.1:${APP_PORT}"
     echo ""
-    run_compose ps
+    if [ "$mode" = "stopped" ]; then
+        echo "Active containers: none"
+    else
+        "${ENGINE}" ps --filter "name=chores-daemon-"
+    fi
     probe_endpoint "http://127.0.0.1:${APP_PORT}/healthz" "Liveness /healthz"
     probe_endpoint "http://127.0.0.1:${APP_PORT}/readyz" "Readiness /readyz"
 }
 
 cmd_logs() {
     detect_engine
-    run_compose logs -f --tail=100 "$@"
+    local mode
+    mode="$(detect_active_mode)"
+    if [ "$mode" = "test" ]; then
+        resolve_test_compose_files "$SCRIPT_REPO_ROOT"
+        run_test_compose logs -f --tail=100 ${1+"$@"}
+    else
+        run_prod_compose logs -f --tail=100 ${1+"$@"}
+    fi
 }
 
 cmd_backup() {
     detect_engine
+    if ! is_prod_db_running; then
+        local mode
+        mode="$(detect_active_mode)"
+        echo "Error: Production database container 'chores-daemon-db' is not running (current mode: ${mode})." >&2
+        if [ "$mode" = "test" ]; then
+            echo "Refusing to back up the test database into ${BACKUP_DIR}/." >&2
+            echo "Switch back to production first with: ./scripts/daemon.sh prod" >&2
+        else
+            echo "Start production first with: ./scripts/daemon.sh start" >&2
+        fi
+        exit 1
+    fi
+
     mkdir -p "$BACKUP_DIR"
 
     local pg_user pg_db timestamp backup_file tmp_file
@@ -315,10 +632,10 @@ cmd_backup() {
     backup_file="${BACKUP_DIR}/chore_tracking_${timestamp}.sql.gz"
     tmp_file="${backup_file}.tmp"
 
-    trap 'rm -f "$tmp_file"' RETURN
+    trap 'rm -f "${tmp_file:-}"' RETURN
 
-    echo "Streaming pg_dump from 'db' container (${pg_db}) to ${backup_file}..."
-    run_compose exec -T db pg_dump -U "$pg_user" -d "$pg_db" | gzip -c > "$tmp_file"
+    echo "Streaming pg_dump from 'chores-daemon-db' (${pg_db}) to ${backup_file}..."
+    run_prod_compose exec -T db pg_dump -U "$pg_user" -d "$pg_db" | gzip -c > "$tmp_file"
     mv "$tmp_file" "$backup_file"
 
     echo "Backup complete: ${backup_file} ($(du -h "$backup_file" | awk '{print $1}'))"
@@ -333,9 +650,9 @@ cmd_install() {
         Darwin)
             local start_cmd
             if [ "$ENGINE" = "podman" ]; then
-                start_cmd="podman machine start || true; '${REPO_ROOT}/scripts/daemon.sh' start --no-build"
+                start_cmd="podman machine start || true; '${PRIMARY_REPO_ROOT}/scripts/daemon.sh' start --no-build"
             else
-                start_cmd="'${REPO_ROOT}/scripts/daemon.sh' start --no-build"
+                start_cmd="'${PRIMARY_REPO_ROOT}/scripts/daemon.sh' start --no-build"
             fi
 
             mkdir -p "${HOME}/Library/LaunchAgents"
@@ -353,7 +670,7 @@ cmd_install() {
         <string>${start_cmd}</string>
     </array>
     <key>WorkingDirectory</key>
-    <string>${REPO_ROOT}</string>
+    <string>${PRIMARY_REPO_ROOT}</string>
     <key>RunAtLoad</key>
     <true/>
     <key>StandardOutPath</key>
@@ -379,10 +696,10 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-WorkingDirectory=${REPO_ROOT}
+WorkingDirectory=${PRIMARY_REPO_ROOT}
 Environment=CONTAINER_ENGINE=${ENGINE}
-ExecStart=${REPO_ROOT}/scripts/daemon.sh start --no-build
-ExecStop=${REPO_ROOT}/scripts/daemon.sh stop
+ExecStart=${PRIMARY_REPO_ROOT}/scripts/daemon.sh start --no-build
+ExecStop=${PRIMARY_REPO_ROOT}/scripts/daemon.sh stop
 
 [Install]
 WantedBy=default.target
@@ -477,19 +794,28 @@ fi
 
 case "$CMD" in
     start)
-        cmd_start "$@"
+        cmd_start ${1+"$@"}
+        ;;
+    prod)
+        cmd_prod ${1+"$@"}
+        ;;
+    test)
+        cmd_test ${1+"$@"}
+        ;;
+    test-reset)
+        cmd_test_reset ${1+"$@"}
         ;;
     stop)
         cmd_stop
         ;;
     restart)
-        cmd_restart "$@"
+        cmd_restart ${1+"$@"}
         ;;
     status)
         cmd_status
         ;;
     logs)
-        cmd_logs "$@"
+        cmd_logs ${1+"$@"}
         ;;
     backup)
         cmd_backup

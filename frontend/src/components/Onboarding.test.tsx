@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Onboarding } from './Onboarding';
@@ -9,13 +9,14 @@ describe('Onboarding Component', () => {
   const mockOnJoin = vi.fn();
   const mockOnCreate = vi.fn();
 
-  const renderOnboarding = () =>
+  const renderOnboarding = (props?: Partial<React.ComponentProps<typeof Onboarding>>) =>
     render(
       <ThemeProvider>
         <Onboarding
           onLogin={mockOnLogin}
           onJoin={mockOnJoin}
           onCreate={mockOnCreate}
+          {...props}
         />
       </ThemeProvider>
     );
@@ -119,5 +120,52 @@ describe('Onboarding Component', () => {
     await waitFor(() => {
       expect(screen.getByText(/invalid invite code/i)).toBeInTheDocument();
     });
+  });
+
+  it('renders Test env badge wrapped in span title when appMode="test" (with and without gitRef)', () => {
+    const { rerender } = renderOnboarding({
+      appMode: 'test',
+      gitRef: 'feat/x@abc1234',
+    });
+
+    const badgeWrapper = screen.getByTitle('Test env (feat/x@abc1234)');
+    expect(badgeWrapper.tagName).toBe('SPAN');
+    expect(badgeWrapper).toHaveClass('chores-test-env-badge');
+    expect(within(badgeWrapper).getByText('Test env')).toBeInTheDocument();
+
+    rerender(
+      <ThemeProvider>
+        <Onboarding
+          onLogin={mockOnLogin}
+          onJoin={mockOnJoin}
+          onCreate={mockOnCreate}
+          appMode="test"
+          gitRef={null}
+        />
+      </ThemeProvider>
+    );
+
+    const fallbackWrappers = document.querySelectorAll('span.chores-test-env-badge');
+    expect(fallbackWrappers).toHaveLength(1);
+    expect(fallbackWrappers[0]).toHaveAttribute('title', 'Test env');
+  });
+
+  it('omits Test env badge when appMode="production" or omitted', () => {
+    const { rerender } = renderOnboarding({
+      appMode: 'production',
+      gitRef: 'main@123',
+    });
+    expect(screen.queryByText('Test env')).not.toBeInTheDocument();
+
+    rerender(
+      <ThemeProvider>
+        <Onboarding
+          onLogin={mockOnLogin}
+          onJoin={mockOnJoin}
+          onCreate={mockOnCreate}
+        />
+      </ThemeProvider>
+    );
+    expect(screen.queryByText('Test env')).not.toBeInTheDocument();
   });
 });

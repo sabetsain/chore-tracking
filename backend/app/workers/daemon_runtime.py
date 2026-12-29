@@ -9,6 +9,9 @@ from datetime import datetime, timezone
 import threading
 import time
 from typing import Any, Literal, Optional
+import uuid
+
+from app.config import settings
 
 DaemonState = Literal["starting", "running", "degraded", "stopping"]
 
@@ -50,6 +53,7 @@ class DaemonRuntimeStatus:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._boot_id: str = str(uuid.uuid4())
         self._state: DaemonState = "starting"
         self._db_ok: bool = False
         self._sweeper_ok: bool = False
@@ -170,6 +174,9 @@ class DaemonRuntimeStatus:
                 ),
                 "last_error": self._last_error,
                 "uptime_seconds": uptime_seconds,
+                "app_mode": settings.APP_MODE,
+                "git_ref": settings.APP_GIT_REF,
+                "boot_id": self._boot_id,
             }
 
 

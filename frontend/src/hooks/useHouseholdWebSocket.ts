@@ -167,6 +167,8 @@ export function useHouseholdWebSocket({
         }
         if (err instanceof ApiError && err.status === 403) {
           terminalClose = true;
+          queryClient.invalidateQueries({ queryKey: ['app-meta'] });
+          onHouseholdChangedRef.current?.();
           return;
         }
         scheduleReconnect();
@@ -196,6 +198,7 @@ export function useHouseholdWebSocket({
           queryClient.invalidateQueries({ queryKey: ['appliances'] });
           queryClient.invalidateQueries({ queryKey: ['chores'] });
           queryClient.invalidateQueries({ queryKey: ['members'] });
+          queryClient.invalidateQueries({ queryKey: ['app-meta'] });
           onHouseholdChangedRef.current?.();
         }
         hasConnectedOnceRef.current = true;
@@ -295,6 +298,8 @@ export function useHouseholdWebSocket({
         if (code === CLOSE_CODE_FORBIDDEN) {
           terminalClose = true;
           clearReconnectTimer();
+          queryClient.invalidateQueries({ queryKey: ['app-meta'] });
+          onHouseholdChangedRef.current?.();
           return;
         }
 

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from app import events
 from app.config import Settings, settings
@@ -360,4 +361,67 @@ class TestConcurrencyAndProxyConfig:
         cors = next(m for m in app.user_middleware if m.cls is CORSMiddleware)
         assert "allow_origin_regex" in cors.kwargs
         assert cors.kwargs["allow_origin_regex"] == settings.CORS_ORIGIN_REGEX
+
+
+class TestRuntimeModeMetadata:
+    def test_app_mode_defaults_to_production_and_accepts_valid_values(self):
+        assert Settings().APP_MODE == "production"
+        assert Settings(APP_MODE="production").APP_MODE == "production"
+        assert Settings(APP_MODE="test").APP_MODE == "test"
+
+    @pytest.mark.parametrize("invalid_mode", ["staging", "invalid", "development", ""])
+    def test_app_mode_rejects_invalid_values(self, invalid_mode: str):
+        with pytest.raises(ValidationError):
+            Settings(APP_MODE=invalid_mode)  # type: ignore[arg-type]
+
+    def test_app_git_ref_defaults_to_none(self):
+        assert Settings().APP_GIT_REF is None
+
+    @pytest.mark.parametrize("raw_git_ref", [None, "", "   ", "\t\n"])
+    def test_app_git_ref_blank_normalizes_to_none(self, raw_git_ref):
+        cfg = Settings(APP_GIT_REF=raw_git_ref)
+        assert cfg.APP_GIT_REF is None
+
+    def test_app_git_ref_preserves_trimmed_non_empty_string(self):
+        cfg = Settings(APP_GIT_REF="  main@abc1234  ")
+        assert cfg.APP_GIT_REF == "main@abc1234"
+
+    def test_snapshot_includes_stable_boot_id_and_distinct_per_instance(self):
+        runtime_a = DaemonRuntimeStatus()
+        runtime_b = DaemonRuntimeStatus()
+
+        snap_a1 = runtime_a.snapshot()
+        assert isinstance(snap_a1["boot_id"], str)
+        assert snap_a1["boot_id"] != ""
+        assert str(uuid.UUID(snap_a1["boot_id"])) == snap_a1["boot_id"]
+
+        runtime_a.mark_running()
+        snap_a2 = runtime_a.snapshot()
+        assert snap_a2["boot_id"] == snap_a1["boot_id"]
+
+        runtime_a.reset()
+        runtime_a.mark_starting()
+        snap_a3 = runtime_a.snapshot()
+        assert snap_a3["boot_id"] == snap_a1["boot_id"]
+
+        snap_b = runtime_b.snapshot()
+        assert str(uuid.UUID(snap_b["boot_id"])) == snap_b["boot_id"]
+        assert snap_b["boot_id"] != snap_a1["boot_id"]
+
+    def test_snapshot_reads_app_mode_and_git_ref_dynamically(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        runtime = DaemonRuntimeStatus()
+        snap_default = runtime.snapshot()
+        assert snap_default["app_mode"] == "production"
+        assert snap_default["git_ref"] is None
+
+        monkeypatch.setattr(settings, "APP_MODE", "test")
+        monkeypatch.setattr(settings, "APP_GIT_REF", "feat/x@1234567")
+
+        snap_test = runtime.snapshot()
+        assert snap_test["app_mode"] == "test"
+        assert snap_test["git_ref"] == "feat/x@1234567"
+        assert snap_test["boot_id"] == snap_default["boot_id"]
+
 

@@ -7,11 +7,13 @@ import {
   Tab,
   TabList,
   Tabs,
+  Tag,
   TextInput,
   Tile,
 } from '@carbon/react';
 import { ArrowRight, Asleep, Flash, Home, Light } from '@carbon/icons-react';
 import { useTheme } from '../context/ThemeContext';
+import { AppMode } from '../types';
 import '../styles/shell.scss';
 
 type TabKey = 'join' | 'create' | 'login';
@@ -22,6 +24,8 @@ interface OnboardingProps {
   onLogin: (data: { nickname: string; pin?: string; invite_code?: string }) => Promise<void>;
   onJoin: (data: { invite_code: string; nickname: string; pin?: string }) => Promise<void>;
   onCreate: (data: { name: string; timezone?: string; nickname: string; pin?: string }) => Promise<void>;
+  appMode?: AppMode;
+  gitRef?: string | null;
 }
 
 function formatErrorMessage(err: unknown): string {
@@ -31,7 +35,7 @@ function formatErrorMessage(err: unknown): string {
   return 'Something went wrong while signing in. Please try again.';
 }
 
-export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
+export function Onboarding({ onLogin, onJoin, onCreate, appMode, gitRef }: OnboardingProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const { isDark, toggleTheme } = useTheme();
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +118,16 @@ export function Onboarding({ onLogin, onJoin, onCreate }: OnboardingProps) {
           <div className="chores-onboarding__icon" aria-hidden="true">
             <Home size={24} />
           </div>
+          {appMode === 'test' && (
+            <span
+              className="chores-test-env-badge"
+              title={gitRef ? `Test env (${gitRef})` : 'Test env'}
+            >
+              <Tag type="magenta" size="sm">
+                Test env
+              </Tag>
+            </span>
+          )}
           <h1 className="chores-onboarding__title">Household Coordination</h1>
           <p className="chores-onboarding__subtitle">
             Calm, equitable chores &amp; shared appliance status for your home.

@@ -24,7 +24,7 @@ import {
   VolumeMute,
   VolumeUp,
 } from '@carbon/icons-react';
-import { Household, Member } from '../types';
+import { AppMode, Household, Member } from '../types';
 import { useAudio } from '../context/AudioContext';
 import { useTheme } from '../context/ThemeContext';
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard';
@@ -40,6 +40,8 @@ export interface HeaderProps {
   onToggleAway?: (status: 'active' | 'away') => Promise<void> | void;
   onLogout?: () => void;
   kioskActive?: boolean;
+  appMode?: AppMode;
+  gitRef?: string | null;
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; Icon: typeof Cube }> = [
@@ -56,6 +58,8 @@ export function Header({
   onToggleAway,
   onLogout,
   kioskActive = false,
+  appMode,
+  gitRef,
 }: HeaderProps) {
   const { copy } = useCopyToClipboard(2000);
   const { enabled: audioEnabled, toggle: toggleAudio } = useAudio();
@@ -122,6 +126,17 @@ export function Header({
         >
           {household.name}
         </HeaderName>
+
+        {appMode === 'test' && (
+          <span
+            className="chores-test-env-badge"
+            title={gitRef ? `Test env (${gitRef})` : 'Test env'}
+          >
+            <Tag type="magenta" size="sm">
+              Test env
+            </Tag>
+          </span>
+        )}
 
         <HeaderNavigation aria-label="Header navigation" className="chores-header-nav">
           {NAV_ITEMS.map(({ id, label }) => (

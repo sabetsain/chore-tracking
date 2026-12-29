@@ -1,0 +1,26 @@
+# Test-mode Compose overlay layered on compose.daemon.yaml (and compose.podman.yaml on Podman).
+# Invoked by scripts/daemon.sh under -p chores-daemon-test so container names,
+# built images, PostgreSQL volume (chores-daemon-test_postgres_daemon_data),
+# and session cookies remain strictly isolated from production.
+
+services:
+  db:
+    container_name: chores-daemon-test-db
+    restart: "no"
+
+  backend:
+    build:
+      context: ${TEST_BACKEND_CONTEXT:-./backend}
+    container_name: chores-daemon-test-backend
+    restart: "no"
+    environment:
+      ENVIRONMENT: staging
+      APP_MODE: test
+      APP_GIT_REF: ${APP_GIT_REF:-}
+      SESSION_COOKIE_NAME: chores_session_test
+
+  frontend:
+    build:
+      context: ${TEST_FRONTEND_CONTEXT:-./frontend}
+    container_name: chores-daemon-test-frontend
+    restart: "no"
